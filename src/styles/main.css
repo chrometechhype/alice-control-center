@@ -379,8 +379,9 @@ ul {
   align-items: center;
   gap: 14px;
   padding: 12px 28px;
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(14px);
+  /* Sticky over the whole page: blur behind it re-renders every scroll frame, so the panel keeps
+     to a near-opaque surface instead for smooth scrolling on weak GPUs. */
+  background: color-mix(in srgb, var(--bg) 97%, transparent);
   border-bottom: 1px solid var(--line);
 }
 

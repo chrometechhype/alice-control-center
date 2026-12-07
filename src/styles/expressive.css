@@ -192,8 +192,9 @@ body,
   height: calc(100vh - 28px - var(--safe-top) - var(--safe-bottom));
   border-radius: 32px;
   border: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  backdrop-filter: blur(22px) saturate(1.15);
+  /* No backdrop-filter here: this bar is sticky and full-height, and a per-frame blur behind it is
+     the main scroll-lag source on Android WebView. A near-opaque surface looks the same. */
+  background: color-mix(in srgb, var(--surface) 97%, transparent);
   box-shadow: var(--shadow-sm);
   padding: 20px 14px 16px;
   gap: 16px;
@@ -390,8 +391,7 @@ body,
   padding: 10px 18px;
   border-radius: 26px;
   border: 1px solid color-mix(in srgb, var(--line) 58%, transparent);
-  background: color-mix(in srgb, var(--surface) 84%, transparent);
-  backdrop-filter: blur(20px) saturate(1.2);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
   box-shadow: var(--shadow-sm);
   min-width: 0;
 }
