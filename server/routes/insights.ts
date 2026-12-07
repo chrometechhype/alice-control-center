@@ -3,7 +3,7 @@ import { asyncRoute, sendError, sendOk } from '../http.ts';
 import { ownerMode } from '../config.ts';
 import { repoInsights } from '../insights.ts';
 import { onlineCount, PRESENCE_SPAN_MS, sendHeartbeat } from '../presence.ts';
-import { viewerCount } from '../viewers.ts';
+import { viewerAddresses, viewerCount } from '../viewers.ts';
 
 export const insightsRouter = Router();
 
@@ -39,6 +39,35 @@ insightsRouter.get(
     sendOk(res, {
       online: await onlineCount(),
       viewers: viewerCount(),
+      windowSec: PRESENCE_SPAN_MS / 1000,
+    });
+  }),
+);
+
+/**
+ * One compact answer for the owner's status bar: downloads, how long this very panel has been up,
+ * and which devices hold it open right now. Owner-only, and for everyone else — the same 404 as an
+ * unknown route, so the panel does not hint that an admin view exists.
+ */
+insightsRouter.get(
+  '/admin-bar',
+  asyncRoute(async (_req, res) => {
+    if (!ownerMode()) {
+      sendError(res, 404, 'NOT_FOUND', 'Маршрут не найден');
+      return;
+    }
+    await sendHeartbeat();
+    const insights = await repoInsights();
+    sendOk(res, {
+      downloadsTotal: insights.totalDownloads,
+      latest: insights.latest
+        ? { version: insights.latest.version, downloads: insights.latest.downloads }
+        : null,
+      online: await onlineCount(),
+      viewers: viewerCount(),
+      viewerAddresses: viewerAddresses(),
+      uptimeSec: Math.round(process.uptime()),
+      checkedAt: insights.checkedAt,
       windowSec: PRESENCE_SPAN_MS / 1000,
     });
   }),

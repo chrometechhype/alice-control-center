@@ -602,3 +602,19 @@ export interface RepoInsights {
   /** Why a forced refresh returned the previous numbers instead of new ones. */
   refreshError?: string;
 }
+
+/** One compact answer for the owner's admin status bar. */
+export interface AdminBarStatus {
+  downloadsTotal: number;
+  latest: { version: string; downloads: number } | null;
+  /** Panels that checked in with the public counter within the presence window. */
+  online: number | null;
+  /** Distinct devices holding this panel open right now. */
+  viewers: number;
+  /** Their addresses as this server sees them: `loopback` or a LAN IP. */
+  viewerAddresses: string[];
+  /** How long this panel process has been running. */
+  uptimeSec: number;
+  checkedAt: number;
+  windowSec: number;
+}

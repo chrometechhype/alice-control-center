@@ -26,3 +26,8 @@ export function trackViewer(socket: WebSocket, address: string | undefined): voi
 export function viewerCount(): number {
   return new Set(connections.values()).size;
 }
+
+/** Distinct addresses of the devices holding the panel open right now, sorted for a stable list. */
+export function viewerAddresses(): string[] {
+  return [...new Set(connections.values())].sort();
+}
