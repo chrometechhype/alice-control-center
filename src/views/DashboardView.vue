@@ -8,6 +8,7 @@ import {
   AudioLines,
   Check,
   ChevronRight,
+  Clock,
   Copy,
   Cpu,
   Download,
@@ -34,14 +35,14 @@ import {
   X,
   Zap,
 } from '@lucide/vue';
-import type { WifiStatus } from '@shared/types';
+import type { AdminBarStatus, WifiStatus } from '@shared/types';
 import Sparkline from '@/components/Sparkline.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import DevicePortrait from '@/components/DevicePortrait.vue';
 import VolumeControl from '@/components/VolumeControl.vue';
 import { detectDeviceVisual } from '@/lib/deviceVisual';
-import { api, errorMessage } from '@/lib/api';
+import { ApiError, api, errorMessage } from '@/lib/api';
 import { everConnected, isConnected, loadInsights, loadPresence, pushToast, reconnectDevice, refreshBackups, refreshProbe, store } from '@/lib/store';
 import {
   clamp,
@@ -235,11 +236,34 @@ let presenceTimer: number | null = null;
 // полоса владельца замирала на цифрах, снятых при открытии.
 let insightsTimer: number | null = null;
 
+// Владельческая часть полосы: аптайм этого экземпляра и ники тех, кто в панели. Эндпоинт отвечает
+// 404 всем, кроме владельца, — для остальных эти два пункта просто не появляются.
+const ownerStrip = ref<AdminBarStatus | null>(null);
+
+async function loadOwnerStrip(): Promise<void> {
+  try {
+    ownerStrip.value = await api.get<AdminBarStatus>('/insights/admin-bar', 10_000);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) ownerStrip.value = null;
+  }
+}
+
+const ownerWho = computed(() => {
+  const list = ownerStrip.value?.viewersList ?? [];
+  return list
+    .map((viewer) => viewer.nick ?? (viewer.address === 'loopback' ? 'этот компьютер' : viewer.address))
+    .join(', ');
+});
+
 onMounted(() => {
   void refreshBackups().catch(() => undefined);
   void loadInsights();
   void loadPresence();
-  presenceTimer = window.setInterval(() => void loadPresence(), 30_000);
+  void loadOwnerStrip();
+  presenceTimer = window.setInterval(() => {
+    void loadPresence();
+    void loadOwnerStrip();
+  }, 30_000);
   insightsTimer = window.setInterval(() => void loadInsights(), 5 * 60_000);
 });
 
@@ -319,7 +343,7 @@ watch(
       <div>{{ store.status.lastError }}</div>
     </div>
 
-    <section v-if="store.insights" class="owner-strip" aria-label="Статистика репозитория">
+    <section v-if="store.insights" class="owner-strip" aria-label="Статистика панели">
       <span class="owner-strip__item" :title="`Считаются только ZIP-архивы панели: файл контрольных сумм GitHub считает отдельным скачиванием и раньше удваивал цифру. Одно скачивание бывает и обновлением, поэтому это не число людей.`">
         <Download :size="15" />
         <strong>{{ formatCount(store.insights.totalDownloads) }}</strong>
@@ -330,10 +354,30 @@ watch(
         <strong>{{ formatCount(store.insights.latest.downloads) }}</strong>
         у {{ store.insights.latest.version }}
       </span>
-      <span v-if="store.presence.viewers != null" class="owner-strip__item" :title="`Столько устройств держат панель открытой прямо сейчас, включая это. Считается на этом сервере по живым подключениям и никуда не отправляется.`">
+      <span
+        v-if="ownerStrip?.viewersList?.length"
+        class="owner-strip__item"
+        title="Кто открыл панель прямо сейчас: ники, введённые перед входом, или адреса устройств, как их видит этот сервер. Список живёт только здесь и никуда не отправляется. Виден только владельцу."
+      >
+        <Users :size="15" />
+        в панели:&nbsp;<strong>{{ ownerWho }}</strong>
+      </span>
+      <span
+        v-else-if="store.presence.viewers != null"
+        class="owner-strip__item"
+        :title="`Столько устройств держат панель открытой прямо сейчас, включая это. Считается на этом сервере по живым подключениям и никуда не отправляется.`"
+      >
         <Users :size="15" />
         <strong>{{ formatCount(store.presence.viewers) }}</strong>
         в панели
+      </span>
+      <span
+        v-if="ownerStrip"
+        class="owner-strip__item"
+        title="Как долго работает этот экземпляр панели без перезапуска. Виден только владельцу."
+      >
+        <Clock :size="15" />
+        панель в сети&nbsp;<strong>{{ formatUptime(ownerStrip.uptimeSec) }}</strong>
       </span>
       <span v-if="store.presence.online != null" class="owner-strip__item" :title="`Сколько копий панели работало за последние ${Math.round(store.presence.windowSec / 60)} минут. Каждая панель раз в пять минут отправляет во внешний счётчик одну анонимную отметку — без имени, адреса и модели станции.`">
         <Globe :size="15" />

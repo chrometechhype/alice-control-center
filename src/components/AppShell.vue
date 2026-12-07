@@ -30,7 +30,6 @@ import {
 } from '@lucide/vue';
 import StatusPill from './StatusPill.vue';
 import SocialLinks from './SocialLinks.vue';
-import AdminBar from './AdminBar.vue';
 import PlaybackBar from './PlaybackBar.vue';
 import UpdateBanner from './UpdateBanner.vue';
 import DevicePortrait from './DevicePortrait.vue';
@@ -301,8 +300,6 @@ async function refresh(): Promise<void> {
       <RouterView />
 
       <PlaybackBar />
-
-      <AdminBar />
 
       <div class="toasts">
         <div v-for="item in store.toasts" :key="item.id" class="toast" :class="`toast--${item.kind}`">
