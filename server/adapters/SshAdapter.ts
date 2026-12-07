@@ -19,7 +19,17 @@ import type {
 
 const DEFAULT_TIMEOUT = 20_000;
 const DEFAULT_MAX_BYTES = 2_000_000;
-const MAX_CHANNELS = 3;
+const MAX_CHANNELS = 10;
+const KEEPALIVE_INTERVAL = 5_000;
+/**
+ * The station is an embedded Wi-Fi device: a firmware loop or a radio power-save window keeps it
+ * from answering for tens of seconds while the session itself is alive. Three missed keepalives
+ * (~20 s of silence) declared such a stall a dead link — the journal showed a drop every few
+ * minutes, each recovering on the next attempt seconds later. The metrics heartbeat (three failed
+ * reads) stays the authoritative death detector, so tolerating ~35 s of silence here keeps
+ * sessions through stalls and still finds a truly dead peer quickly.
+ */
+const KEEPALIVE_COUNT_MAX = 6;
 const TRANSIENT_EXEC = /unable to exec|channel open failure|open failed|administratively prohibited|resource shortage/i;
 const SFTP_ABSENT = /exit code 127|subsystem request failed|no such file|not found/i;
 const NETWORK_BLOCKED = /EACCES|EPERM|EHOSTUNREACH|ENETUNREACH|ECONNABORTED|ETIMEDOUT/i;
@@ -45,6 +55,7 @@ export class SshAdapter extends EventEmitter implements StationAdapter {
   private timedOutExecs = 0;
   private retries = 0;
   private readonly endpoint: string;
+  private connecting = false;
 
   constructor(private readonly config: DeviceConnectionConfig) {
     super();
@@ -58,10 +69,12 @@ export class SshAdapter extends EventEmitter implements StationAdapter {
 
   async connect(): Promise<void> {
     if (this.connected) return;
+    if (this.connecting) return;
     const client = new Client();
     this.client = client;
     this.manualClose = false;
     this.closeNotified = false;
+    this.connecting = true;
 
     const notifyClosed = (reason?: string) => {
       const wasConnected = this.connected;
@@ -80,6 +93,7 @@ export class SshAdapter extends EventEmitter implements StationAdapter {
       const finish = (error?: Error) => {
         if (settled) return;
         settled = true;
+        this.connecting = false;
         clearTimeout(timer);
         if (error) reject(error);
         else resolve();
@@ -98,7 +112,9 @@ export class SshAdapter extends EventEmitter implements StationAdapter {
 
       client.on('error', (error) => {
         const wasConnected = this.connected;
-        notifyClosed('transport error');
+        // The bare 'transport error' told the journal nothing: 561 of 582 recorded drops carried it
+        // while the actual killer — «Keepalive timeout», ECONNRESET, EPIPE — went to the void.
+        notifyClosed(`transport error: ${error.message}`);
         if (wasConnected) return;
         this.emit('state', 'error');
         // The diagnosis probes the network and costs a second or two the 12 s budget never planned
@@ -113,13 +129,19 @@ export class SshAdapter extends EventEmitter implements StationAdapter {
         notifyClosed('transport closed');
       });
 
+      client.on('end', () => {
+        if (!this.manualClose && this.connected) {
+          notifyClosed('transport ended');
+        }
+      });
+
       const options: Record<string, unknown> = {
         host: this.config.host,
         port: this.config.port,
         username: this.config.username,
         readyTimeout: 10_000,
-        keepaliveInterval: 15_000,
-        keepaliveCountMax: 6,
+        keepaliveInterval: KEEPALIVE_INTERVAL,
+        keepaliveCountMax: KEEPALIVE_COUNT_MAX,
       };
 
       if (this.config.privateKeyPath) {
@@ -162,6 +184,13 @@ export class SshAdapter extends EventEmitter implements StationAdapter {
     this.failChannelWaiters();
     if (this.client) {
       this.client.end();
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => resolve(), 3_000);
+        this.client?.once('close', () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
       this.client = null;
     }
   }
@@ -715,11 +744,13 @@ export class SshAdapter extends EventEmitter implements StationAdapter {
           const timer = setTimeout(() => {
             if (settled) return;
             settled = true;
-            this.sftpBroken = true;
+            // A slow write means a loaded device, not a missing subsystem: drop the possibly
+            // wedged session but keep SFTP enabled for the next one, and let the shell fallback
+            // (`cat >`) try its own budget instead of failing the write outright.
             this.sftpSession = null;
             reject(
               new AccError(
-                'WRITE_FAILED',
+                'SFTP_WRITE_TIMEOUT',
                 `Запись ${remotePath} не завершилась за 25 секунд. Проверьте файл и бэкап.`,
                 504,
               ),
@@ -738,11 +769,10 @@ export class SshAdapter extends EventEmitter implements StationAdapter {
         });
         return;
       } catch (error) {
-        if (!(error instanceof AccError && error.code === 'WRITE_FAILED')) {
-          // SFTP-сессия недоступна — используем shell-канал
-        } else {
+        if (error instanceof AccError && error.code === 'WRITE_FAILED') {
           throw error;
         }
+        // SFTP-сессия недоступна или запись не уложилась в срок — используем shell-канал
       }
     }
     await this.writeViaShell(remotePath, data);

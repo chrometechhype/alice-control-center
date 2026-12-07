@@ -66,7 +66,22 @@ export function loadConfig(): PersistedConfig {
       ai: raw.ai,
       owner: raw.owner === true,
     };
-  } catch {
+  } catch (error) {
+    if (fs.existsSync(configFile)) {
+      // Defaults answer in place, but the original file is preserved: the first autosave would
+      // otherwise erase the connection secret and LAN token with no way back.
+      const kept = `${configFile}.corrupt-${Date.now()}`;
+      try {
+        fs.renameSync(configFile, kept);
+        // console, not eventLog: events.ts imports this module, a back-import would be a cycle.
+        console.error(
+          `[acc] файл настроек повреждён и переименован в ${path.basename(kept)}; применены значения по умолчанию`,
+          error instanceof Error ? error.message : error,
+        );
+      } catch {
+        // Даже переименовать не удалось — отдаём дефолты и не мешаем старту.
+      }
+    }
     return { settings: { ...DEFAULT_SETTINGS } };
   }
 }

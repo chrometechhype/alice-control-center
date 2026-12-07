@@ -606,8 +606,12 @@ export async function switchAudioToSpeaker(adapter: StationAdapter): Promise<Aud
  */
 export function startAudioRouteWatchdog(): void {
   let probed = false;
+  let ticking = false;
   const tick = async () => {
-    if (switching) return;
+    // A tick can outlast the 20 s interval (awaitReady + route state + bluetoothctl), and two
+    // overlapping ticks would count one missed sample twice and could both trigger a switch.
+    if (ticking || switching) return;
+    ticking = true;
     try {
       const adapter = await connectionManager.awaitReady(4_000);
       if (!probed) {
@@ -637,6 +641,8 @@ export function startAudioRouteWatchdog(): void {
       await switchAudioToSpeaker(adapter);
     } catch {
       // Offline or busy column: the next tick will look again.
+    } finally {
+      ticking = false;
     }
   };
   setTimeout(() => void tick(), 20_000).unref();

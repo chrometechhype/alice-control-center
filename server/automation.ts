@@ -389,10 +389,13 @@ async function runScenarioInternal(
     await stopAnimation().catch(() => undefined);
   } finally {
     running.delete(scenario.id);
+    // A run can last minutes, and the user may edit the scenario meanwhile. Writing the stale
+    // in-memory copy back would silently revert those edits — only the run verdict is ours to
+    // update, on whatever record is on disk now.
     const current = loadScenarios();
     const index = current.findIndex((item) => item.id === scenario.id);
     if (index >= 0) {
-      current[index] = scenario;
+      current[index] = { ...current[index], lastRunAt: scenario.lastRunAt, lastResult: scenario.lastResult };
       saveScenarios(current);
     }
   }

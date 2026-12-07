@@ -62,6 +62,13 @@ export function createApp(): AppBundle {
   const loginLimiter = (req: Request, res: Response, next: NextFunction) => {
     const ip = req.socket.remoteAddress ?? 'unknown';
     const now = Date.now();
+    if (attempts.size > 1000) {
+      // Spoofed-free source IPs are few, but a proxy pool can still grow the map; drop the
+      // expired windows before consulting it so the limiter cannot leak memory.
+      for (const [key, record] of attempts) {
+        if (record.reset <= now) attempts.delete(key);
+      }
+    }
     const record = attempts.get(ip);
     if (record && record.reset > now && record.count >= 10) {
       sendError(res, 429, 'RATE_LIMITED', 'Слишком много попыток входа. Повторите через минуту.');
@@ -135,27 +142,41 @@ export function createApp(): AppBundle {
       sendError(res, 400, 'VALIDATION_ERROR', 'Некорректные входные данные', error.issues);
       return;
     }
+    if (error instanceof Error && (error as { code?: string }).code === 'LIMIT_FILE_SIZE') {
+      sendError(res, 413, 'FILE_TOO_LARGE', 'Файл превышает разрешённый размер');
+      return;
+    }
+    if (error instanceof Error && (error as { type?: string }).type === 'entity.too.large') {
+      sendError(res, 413, 'PAYLOAD_TOO_LARGE', 'Тело запроса больше разрешённого лимита');
+      return;
+    }
     const message = error instanceof Error ? error.message : 'Внутренняя ошибка сервера';
     console.error('[acc] unhandled error:', error);
     sendError(res, 500, 'INTERNAL_ERROR', message);
   });
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
   server.on('upgrade', (req, socket, head) => {
-    if (!req.url || !req.url.startsWith('/ws')) {
+    try {
+      if (!req.url || !/^\/ws(?:$|[/?#])/.test(req.url)) {
+        socket.destroy();
+        return;
+      }
+      if (!requestAuthorized(req as unknown as Request)) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws, req);
+      });
+    } catch {
+      // An auth check that throws (a hostile header, a config hiccup) must not surface as an
+      // uncaughtException from this listener — that would take the whole panel down.
       socket.destroy();
-      return;
     }
-    if (!requestAuthorized(req as unknown as Request)) {
-      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-    wss.handleUpgrade(req, socket, head, (ws) => {
-      wss.emit('connection', ws, req);
-    });
   });
 
   const broadcast = (message: WsMessage) => {

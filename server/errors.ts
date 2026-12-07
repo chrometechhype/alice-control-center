@@ -19,7 +19,7 @@ export class AccError extends Error {
  * other is an answer.
  */
 const TRANSPORT_DEATH =
-  /unable to exec|no response from server|channel open failure|open failed|administratively prohibited|resource shortage|waiting for handshake|socket (?:closed|hang ?up)|epipe|econnreset|etimedout|encountered end of file|устройство не подключено/i;
+  /unable to exec|no response from server|channel open failure|open failed|administratively prohibited|resource shortage|waiting for handshake|socket (?:closed|hang ?up)|epipe|econnreset|etimedout|keepalive timeout|encountered end of file|устройство не подключено/i;
 
 export function isTransportDeath(error: unknown): boolean {
   return error instanceof Error && TRANSPORT_DEATH.test(error.message);

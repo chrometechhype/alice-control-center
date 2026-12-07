@@ -243,10 +243,18 @@ async function remoteSize(url: string): Promise<number | null> {
 
 async function releaseNotesFromTag(tag: string): Promise<string | null> {
   const version = tag.replace(/^v/, '');
+  const controller = new AbortController();
+  // The deadline has to cover the body read as well: headers arrive fast, a stalled connection
+  // after them would hang the update check forever if the timer were cleared on fetch alone.
+  const timer = setTimeout(() => controller.abort(), 10_000);
   try {
-    const response = await request(
+    const response = await fetch(
       `${RAW_BASE}/${UPDATE_REPO}/${encodeURIComponent(tag)}/docs/release-notes/${encodeURIComponent(version)}.md`,
-      { timeoutMs: 10_000 },
+      {
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: { 'User-Agent': 'Alice-Control-Center', Accept: '*/*' },
+      },
     );
     if (!response.ok) {
       await discard(response);
@@ -255,6 +263,8 @@ async function releaseNotesFromTag(tag: string): Promise<string | null> {
     return (await response.text()).slice(0, 8000);
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -685,6 +695,18 @@ export async function installUpdate(confirm: string): Promise<UpdateInstallResul
       env: { ...process.env, ACC_UPDATE_STATE: stateFile },
     },
   );
+  // A refused launch (an antivirus blocking node, EPERM) arrives as an 'error' event; without a
+  // listener it is an uncaughtException and the panel dies mid-update.
+  child.on('error', (error) => {
+    eventLog.append({
+      level: 'error',
+      module: 'settings',
+      operation: 'update-install',
+      result: 'error',
+      message: 'Не удалось запустить процесс установки обновления',
+      details: { error: error.message },
+    });
+  });
   child.unref();
   scheduleShutdown();
   return {

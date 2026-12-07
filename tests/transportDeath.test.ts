@@ -9,6 +9,7 @@ describe('isTransportDeath', () => {
       'Timed out while waiting for handshake',
       'Socket closed',
       'read ECONNRESET',
+      'Keepalive timeout',
       'Encountered end of file',
       'Устройство не подключено',
     ]) {

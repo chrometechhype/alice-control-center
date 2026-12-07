@@ -89,14 +89,49 @@ export async function callAi(
       }),
       signal: controller.signal,
     });
-  let response: Response;
   try {
-    response = await post(Boolean(options.jsonMode));
+    let response = await post(Boolean(options.jsonMode));
     if (!response.ok && options.jsonMode && [400, 404, 422].includes(response.status)) {
-      // The server does not know response_format — repeat without it.
+      // The server does not know response_format — repeat without it. The first body is left
+      // unconsumed, so cancel it before the retry, otherwise undici keeps the stream queued.
+      await response.body?.cancel().catch(() => undefined);
       response = await post(false);
     }
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        // Not 401: the frontend logs the user out of ACC on any panel 401.
+        throw new AccError('AI_AUTH', 'ИИ-сервер отклонил ключ. Проверьте API-ключ в настройках.', 502);
+      }
+      if (response.status === 404) {
+        throw new AccError(
+          'AI_ENDPOINT',
+          'ИИ-сервер не нашёл endpoint или модель. Проверьте base URL и название модели.',
+          404,
+        );
+      }
+      if (response.status === 429) {
+        throw new AccError('AI_RATE_LIMITED', 'ИИ-сервер ограничил частоту запросов. Подождите и повторите.', 502);
+      }
+      const detail = (await response.text().catch(() => '')).slice(0, 240);
+      throw new AccError(
+        'AI_UPSTREAM',
+        `ИИ-сервер ответил ошибкой ${response.status}${detail ? `: ${detail}` : ''}`,
+        502,
+      );
+    }
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new AccError('AI_BAD_RESPONSE', 'ИИ-сервер вернул ответ не в формате JSON.', 502);
+    }
+    return {
+      content: extractContent(payload),
+      model: config.model,
+      elapsedMs: Date.now() - startedAt,
+    };
   } catch (caught) {
+    if (caught instanceof AccError) throw caught;
     const aborted = caught instanceof Error && caught.name === 'AbortError';
     throw new AccError(
       aborted ? 'AI_TIMEOUT' : 'AI_UNAVAILABLE',
@@ -106,41 +141,10 @@ export async function callAi(
       502,
     );
   } finally {
+    // The deadline must cover the body as well: a stalled server that already sent its headers
+    // would hold /api/ai/* open forever once the timer is cleared right after `fetch` resolves.
     clearTimeout(timer);
   }
-  if (!response.ok) {
-    if (response.status === 401 || response.status === 403) {
-      // Not 401: the frontend logs the user out of ACC on any panel 401.
-      throw new AccError('AI_AUTH', 'ИИ-сервер отклонил ключ. Проверьте API-ключ в настройках.', 502);
-    }
-    if (response.status === 404) {
-      throw new AccError(
-        'AI_ENDPOINT',
-        'ИИ-сервер не нашёл endpoint или модель. Проверьте base URL и название модели.',
-        404,
-      );
-    }
-    if (response.status === 429) {
-      throw new AccError('AI_RATE_LIMITED', 'ИИ-сервер ограничил частоту запросов. Подождите и повторите.', 429);
-    }
-    const detail = (await response.text().catch(() => '')).slice(0, 240);
-    throw new AccError(
-      'AI_UPSTREAM',
-      `ИИ-сервер ответил ошибкой ${response.status}${detail ? `: ${detail}` : ''}`,
-      502,
-    );
-  }
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    throw new AccError('AI_BAD_RESPONSE', 'ИИ-сервер вернул ответ не в формате JSON.', 502);
-  }
-  return {
-    content: extractContent(payload),
-    model: config.model,
-    elapsedMs: Date.now() - startedAt,
-  };
 }
 
 export async function testAiConnection(config: AiConfig): Promise<{ reply: string; model: string; elapsedMs: number }> {

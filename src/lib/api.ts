@@ -33,19 +33,56 @@ export async function request<T>(
   init: RequestInit = {},
   timeoutMs = 0,
 ): Promise<T> {
-  let response: Response;
   const controller = timeoutMs > 0 ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  // The caller's signal and our deadline must both stay able to cancel; where the platform has
+  // no AbortSignal.any, the deadline signal wins over the caller's.
+  const signal = controller
+    ? init.signal && 'any' in AbortSignal
+      ? AbortSignal.any([init.signal, controller.signal])
+      : controller.signal
+    : init.signal;
   try {
-    response = await fetch(`/api${path}`, {
+    const response = await fetch(`/api${path}`, {
       credentials: 'same-origin',
       ...init,
-      signal: controller?.signal ?? init.signal,
+      signal,
     });
+    // The deadline has to cover the body as well: a backend that sent its headers and then
+    // stalls (a long SSH operation behind the panel) would leave the UI busy forever once the
+    // timer is cleared right after fetch resolves.
+    const text = await response.text();
+    let payload: ApiEnvelope<T> | null = null;
+    if (text) {
+      try {
+        payload = JSON.parse(text) as ApiEnvelope<T>;
+      } catch {
+        payload = null;
+      }
+    }
+    if (
+      response.status === 401 &&
+      !path.startsWith('/auth/login') &&
+      panelAuthCodes.has(payload?.error?.code ?? '')
+    ) {
+      window.dispatchEvent(new CustomEvent('acc:unauthorized'));
+    }
+    if (!response.ok || !payload?.ok) {
+      const shape =
+        payload?.error ??
+        ({
+          code: `HTTP_${response.status}`,
+          message: text.slice(0, 300) || `Ошибка HTTP ${response.status}`,
+        } satisfies ApiErrorShape);
+      throw new ApiError(shape, response.status);
+    }
+    return payload.data as T;
   } catch (error) {
+    if (error instanceof ApiError) throw error;
     const aborted =
       controller?.signal.aborted ||
-      (error instanceof DOMException && error.name === 'AbortError');
+      (error instanceof DOMException && error.name === 'AbortError') ||
+      (init.signal?.aborted ?? false);
     if (aborted) {
       throw new ApiError(
         {
@@ -63,32 +100,6 @@ export async function request<T>(
   } finally {
     if (timer) clearTimeout(timer);
   }
-  const text = await response.text();
-  let payload: ApiEnvelope<T> | null = null;
-  if (text) {
-    try {
-      payload = JSON.parse(text) as ApiEnvelope<T>;
-    } catch {
-      payload = null;
-    }
-  }
-  if (
-    response.status === 401 &&
-    !path.startsWith('/auth/login') &&
-    panelAuthCodes.has(payload?.error?.code ?? '')
-  ) {
-    window.dispatchEvent(new CustomEvent('acc:unauthorized'));
-  }
-  if (!response.ok || !payload?.ok) {
-    const shape =
-      payload?.error ??
-      ({
-        code: `HTTP_${response.status}`,
-        message: text.slice(0, 300) || `Ошибка HTTP ${response.status}`,
-      } satisfies ApiErrorShape);
-    throw new ApiError(shape, response.status);
-  }
-  return payload.data as T;
 }
 
 function jsonInit(method: string, body: unknown): RequestInit {

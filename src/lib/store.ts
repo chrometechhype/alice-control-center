@@ -287,7 +287,9 @@ export async function refreshMetrics(): Promise<void> {
  * trusting the last value it wrote.
  */
 export async function refreshAudio(): Promise<void> {
-  if (!isConnected.value || store.audio.loading) return;
+  // A snapshot landing mid-adjustment would answer later with the older volume and yank the
+  // slider back; while the user is setting it, the poll keeps out of the way.
+  if (!isConnected.value || store.audio.loading || store.audio.busy) return;
   store.audio.loading = true;
   try {
     const state = await api.get<AudioState>('/audio', 12_000);

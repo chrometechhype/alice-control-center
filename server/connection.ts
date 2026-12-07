@@ -146,7 +146,9 @@ export class ConnectionManager extends EventEmitter {
         this.status.state === 'connected' &&
         !this.connectPromise
       ) {
-        void this.teardownAdapter().then(() => this.handleUnexpectedClose('метрики не приходят'));
+        const dying = this.adapter;
+        if (!dying) return;
+        void this.teardownAdapter().then(() => this.handleUnexpectedClose('метрики не приходят', dying));
       }
     });
   }
@@ -441,7 +443,7 @@ export class ConnectionManager extends EventEmitter {
     const adapter = new SshAdapter(resolved);
     this.adapter = adapter;
     adapter.on('closed', (reason?: string) => {
-      if (this.adapter === adapter) this.handleUnexpectedClose(reason);
+      this.handleUnexpectedClose(reason, adapter);
     });
 
     try {
@@ -611,11 +613,20 @@ export class ConnectionManager extends EventEmitter {
     });
   }
 
-  private handleUnexpectedClose(reason = 'transport closed'): void {
+  private handleUnexpectedClose(reason = 'transport closed', closed?: StationAdapter): void {
+    // Retiring must be precise about *which* transport died. A teardown can outlast itself: while
+    // the dead adapter disconnects (up to 3 s), a pending request may already have rebuilt the
+    // connection. Retiring the replacement would kill a healthy link and orphan its live ssh2
+    // client — a root session left hanging on the station until dropbear runs out of slots.
+    if (this.manualDisconnect) return;
+    if (closed && this.adapter !== null && this.adapter !== closed) return;
+    if (this.connectPromise) return;
     const wasConnected = this.status.state === 'connected';
+    // Read the stats before the reference is dropped: alongside the reason they show what the
+    // session was doing when it died — a channel the station refused differs from one we let time out.
+    const stats = this.adapter?.getStats?.() ?? null;
     this.metrics.stop();
     this.adapter = null;
-    this.attempts = 0;
     this.status = {
       state: wasConnected ? 'reconnecting' : 'error',
       transport: this.config?.transport ?? null,
@@ -634,7 +645,17 @@ export class ConnectionManager extends EventEmitter {
         operation: 'connection-lost',
         result: 'error',
         message: 'Соединение с устройством потеряно, восстанавливаем',
-        details: { reason },
+        details: {
+          reason,
+          ...(stats
+            ? {
+                sessionSec: Math.max(0, Math.round((Date.now() - stats.startedAt) / 1000)),
+                refusedOpens: stats.refusedOpens,
+                timedOutExecs: stats.timedOutExecs,
+                execRetries: stats.retries,
+              }
+            : {}),
+        },
       });
     }
     if (this.config?.autoReconnect && !this.manualDisconnect) {

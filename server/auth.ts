@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import os from 'node:os';
+import { isIP } from 'node:net';
 import type { NextFunction, Request, Response } from 'express';
 import type { AuthStatus } from '../shared/types.ts';
 import { getLanToken, getSettings } from './config.ts';
@@ -8,7 +10,39 @@ import { eventLog } from './events.ts';
 const COOKIE_NAME = 'acc_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
+const MACHINE_HOSTNAME = os.hostname().toLowerCase();
+
+/** Hostname part of a Host header, port stripped, IPv6 literals unwrapped. */
+function hostNameOf(header: string): string {
+  const value = header.trim().toLowerCase();
+  if (value.startsWith('[')) {
+    const end = value.indexOf(']');
+    return end === -1 ? value.slice(1) : value.slice(1, end);
+  }
+  return value.split(':')[0] ?? '';
+}
+
+/**
+ * A loopback request is only trusted when it was actually addressed to this machine. Without this
+ * check a page from any site can rebind its own domain to 127.0.0.1 and ride the unauthenticated
+ * loopback bypass (DNS rebinding) — the socket looks local while the page is someone else's.
+ * IP literals, localhost, mDNS `.local` names and the machine's own hostname are the ways a
+ * legitimate panel URL is ever written; anything else names a foreign origin.
+ */
+function isTrustedHost(header: string | undefined): boolean {
+  // No Host at all is an HTTP/1.0-style local tool; a browser always sends one, so a rebinding
+  // page cannot use this gap — the foreign-domain case below is what it would hit.
+  if (!header) return true;
+  const hostname = hostNameOf(header);
+  if (!hostname) return true;
+  if (isIP(hostname) !== 0) return true;
+  if (hostname === 'localhost' || hostname.endsWith('.localhost')) return true;
+  if (hostname === MACHINE_HOSTNAME || hostname.endsWith('.local')) return true;
+  return false;
+}
+
 export function isLoopback(req: Request): boolean {
+  if (!isTrustedHost(req.headers.host)) return false;
   const address = req.socket.remoteAddress ?? '';
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
 }
@@ -19,7 +53,15 @@ function parseCookies(header: string | undefined): Record<string, string> {
   for (const part of header.split(';')) {
     const index = part.indexOf('=');
     if (index === -1) continue;
-    result[part.slice(0, index).trim()] = decodeURIComponent(part.slice(index + 1).trim());
+    const name = part.slice(0, index).trim();
+    const raw = part.slice(index + 1).trim();
+    try {
+      result[name] = decodeURIComponent(raw);
+    } catch {
+      // A malformed % sequence must not throw: this runs in the WS upgrade path, where an
+      // exception is an uncaughtException that takes the whole server down.
+      result[name] = raw;
+    }
   }
   return result;
 }

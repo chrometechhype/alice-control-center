@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   AlertTriangle,
   Bluetooth,
@@ -129,10 +129,11 @@ async function scan(): Promise<void> {
       seconds: scanSeconds.value,
     });
     // The column scans on its own; the panel keeps reading the list so devices appear as they answer.
-    while (Date.now() < result.until) {
+    while (Date.now() < result.until && alive) {
       await new Promise((resolve) => setTimeout(resolve, 2_000));
       await load();
     }
+    if (!alive) return;
     await load();
     pushToast('ok', `Сканирование завершено: найдено ${devices.value.length}`);
   } catch (caught) {
@@ -259,6 +260,13 @@ async function toggleDiscoverable(): Promise<void> {
     discoverableBusy.value = false;
   }
 }
+
+// The scan loop polls for up to ~20 s after the user leaves the page; without the flag it kept
+// hitting a dead component and the station with status requests.
+let alive = true;
+onBeforeUnmount(() => {
+  alive = false;
+});
 
 onMounted(() => {
   if (available.value) void load();

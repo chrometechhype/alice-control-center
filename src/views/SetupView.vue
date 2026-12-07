@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   AlertTriangle,
@@ -218,8 +218,11 @@ async function installTool(tool: ToolRow): Promise<void> {
   toolsError.value = '';
   try {
     await api.post('/connection/tools/install', { name: key }, 30_000);
-    for (let attempt = 0; attempt < 400; attempt += 1) {
+    // The install can poll for ~10 minutes; leaving the page must stop the loop, not keep
+    // refreshing tools into a dead component.
+    for (let attempt = 0; attempt < 400 && alive; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (!alive) break;
       await loadTools();
       const job = tools.value?.jobs?.find((entry) => entry.name === key);
       const ready = tools.value?.tools.find((entry) => TOOL_KEY[entry.name] === key)?.available;
@@ -304,6 +307,11 @@ function back(): void {
 function goto(target: number): void {
   step.value = target;
 }
+
+let alive = true;
+onBeforeUnmount(() => {
+  alive = false;
+});
 
 onMounted(() => {
   form.host = store.status.host ?? '';

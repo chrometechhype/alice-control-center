@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import type { StationAdapter } from './adapters/StationAdapter.ts';
 import { AccError } from './errors.ts';
@@ -124,7 +125,9 @@ export async function playBufferOnStation(
     converted = true;
     player = players.includes('aplay') ? 'aplay' : players[0];
   }
-  const file = `${TEMP_DIR}/acc-play-${Date.now().toString(36)}.${converted ? 'wav' : ext}`;
+  // Two overlapping plays in the same millisecond must not share a temp file; the random suffix
+  // keeps the second write from clobbering (and the second rm from deleting) the first.
+  const file = `${TEMP_DIR}/acc-play-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}.${converted ? 'wav' : ext}`;
   await adapter.writeFile(file, data, 0o600);
   // A subshell so the cleanup runs and `exit` leaves the outer shell alive to report the code.
   const command = `( ${commandFor(player, file, playLimit(seconds))}; rc=$?; rm -f ${quote(file)}; exit $rc )`;

@@ -26,7 +26,7 @@ async function isStationPcm(blob: Blob): Promise<boolean> {
     String.fromCharCode(...new Uint8Array(raw.slice(offset, offset + length)));
   return (
     ascii(0, 4) === 'RIFF' &&
-    ascii(8, 12) === 'WAVE' &&
+    ascii(8, 4) === 'WAVE' &&
     view.getUint16(20, true) === 1 &&
     view.getUint16(34, true) === 16
   );

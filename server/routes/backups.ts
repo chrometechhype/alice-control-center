@@ -14,7 +14,7 @@ import { ACTION_READY_WAIT_MS, connectionManager } from '../connection.ts';
 import { remoteSha256 } from '../deviceOps.ts';
 import { AccError } from '../errors.ts';
 import { eventLog } from '../events.ts';
-import { asyncRoute, sendOk } from '../http.ts';
+import { asyncRoute, sendError, sendOk } from '../http.ts';
 import { routeParam } from '../util.ts';
 
 export const backupsRouter = Router();
@@ -107,7 +107,20 @@ backupsRouter.get(
       `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
     );
     res.setHeader('Content-Length', String(fs.statSync(filePath).size));
-    fs.createReadStream(filePath).pipe(res);
+    // pipe() attaches an error handler only to the destination, so a stream that fails to open —
+    // the backup deleted between the check above and the open, an antivirus lock on Windows —
+    // would emit an unhandled 'error' and take the whole server down.
+    fs.createReadStream(filePath)
+      .on('error', () => {
+        if (res.headersSent) {
+          res.destroy();
+          return;
+        }
+        res.removeHeader('Content-Length');
+        res.removeHeader('Content-Disposition');
+        sendError(res, 404, 'BACKUP_FILE_MISSING', 'Файл бэкапа не найден на диске');
+      })
+      .pipe(res);
     void manifest;
   }),
 );

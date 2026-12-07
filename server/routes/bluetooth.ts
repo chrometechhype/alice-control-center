@@ -370,7 +370,9 @@ bluetoothRouter.post(
     if (!parsed.success) throw new AccError('BAD_ADDRESS', 'Некорректный MAC-адрес', 400);
     const address = parsed.data.address.toUpperCase();
     const result = await runBluetoothctl(`disconnect ${address}`, 20_000);
-    if (result.code !== 0 && !/not available|Failed/i.test(result.stdout)) {
+    // «Failed to disconnect» in the output is the actual failure; only a missing device is safe to
+    // treat as success. Counting «Failed» as harmless reported a disconnect that never happened.
+    if (result.code !== 0 && !/not available|not connected/i.test(result.stdout)) {
       throw new AccError(
         'BT_DISCONNECT_FAILED',
         explainBtFailure(`${result.stderr} ${result.stdout}`, address),

@@ -563,7 +563,7 @@ onBeforeUnmount(stopLocalAnimationTimer);
         </div>
 
         <div v-else class="led-grid">
-          <div v-for="zone in zones" :key="`${zone.red}-${zone.green}-${zone.blue}`" class="led-zone">
+          <div v-for="zone in zones" :key="zone.index" class="led-zone">
             <button
               type="button"
               class="led-ring"
