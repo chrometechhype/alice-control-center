@@ -18,8 +18,9 @@ import { parseAmixerMaster, parseSections } from './parse.ts';
 import { buildScene } from './sceneDsl.ts';
 import { assertPlayableSoundPath } from './security/paths.ts';
 import { appSignals } from './signals.ts';
-import { speakWithAlice } from './aliceVoice.ts';
+import { speakWithAlice, type AliceSpeechResult } from './aliceVoice.ts';
 import { playDeviceFile } from './voice.ts';
+import { clearNowPlaying, setNowPlaying } from './nowPlaying.ts';
 import { rawToPercent } from './volumeScale.ts';
 import { safeErrorMessage } from './util.ts';
 
@@ -264,7 +265,13 @@ async function executeStep(step: ScenarioStep): Promise<string> {
     }
     case 'say': {
       const adapter = connectionManager.requireAdapter();
-      const speech = await speakWithAlice(adapter, step.text, { mood: step.mood ?? 'neutral' });
+      setNowPlaying({ kind: 'voice', title: step.text.slice(0, 60), detail: 'сценарий' });
+      let speech: AliceSpeechResult;
+      try {
+        speech = await speakWithAlice(adapter, step.text, { mood: step.mood ?? 'neutral' });
+      } finally {
+        clearNowPlaying('voice');
+      }
       return speech.completed
         ? `Алиса сказала «${step.text.slice(0, 40)}»`
         : `Алиса начала говорить «${step.text.slice(0, 40)}», конец фразы не подтверждён`;
@@ -272,7 +279,12 @@ async function executeStep(step: ScenarioStep): Promise<string> {
     case 'sound': {
       const adapter = connectionManager.requireAdapter();
       const remotePath = assertPlayableSoundPath(step.path);
-      await playDeviceFile(adapter, remotePath);
+      setNowPlaying({ kind: 'sound', title: remotePath.split('/').pop() ?? 'звук сценария' });
+      try {
+        await playDeviceFile(adapter, remotePath);
+      } finally {
+        clearNowPlaying('sound');
+      }
       return `Играем ${remotePath.split('/').pop() ?? 'звук'}`;
     }
     case 'pause': {

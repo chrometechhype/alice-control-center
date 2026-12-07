@@ -29,7 +29,8 @@ import { aiRouter } from './routes/ai.ts';
 import { updatesRouter } from './routes/updates.ts';
 import { insightsRouter } from './routes/insights.ts';
 import { currentVersion } from './update.ts';
-import { trackViewer } from './viewers.ts';
+import { trackViewer, sanitizeNick } from './viewers.ts';
+import { getNowPlaying, nowPlaying } from './nowPlaying.ts';
 
 let listenersAttached = false;
 
@@ -187,13 +188,16 @@ export function createApp(): AppBundle {
   };
 
   wss.on('connection', (ws, req) => {
-    trackViewer(ws, req.socket.remoteAddress);
+    // Ник приходит в адресе WS-запроса (?nick=…) — его выбрали на экране входа перед панелью.
+    const nick = sanitizeNick(new URL(req.url ?? '/ws', 'http://local').searchParams.get('nick'));
+    trackViewer(ws, req.socket.remoteAddress, nick);
     const socket = ws as WebSocket & { isAlive?: boolean };
     socket.isAlive = true;
     socket.on('pong', () => {
       socket.isAlive = true;
     });
     socket.send(JSON.stringify({ type: 'hello', data: connectionManager.snapshot() }));
+    socket.send(JSON.stringify({ type: 'now-playing', data: getNowPlaying() }));
   });
 
   const heartbeat = setInterval(() => {
@@ -212,6 +216,7 @@ export function createApp(): AppBundle {
   if (!listenersAttached) {
     listenersAttached = true;
     eventLog.on('event', (event) => broadcast({ type: 'event', data: event }));
+    nowPlaying.on('change', (value: unknown) => broadcast({ type: 'now-playing', data: value }));
     connectionManager.on('status', (status) =>
       broadcast({ type: 'connection', data: status }),
     );

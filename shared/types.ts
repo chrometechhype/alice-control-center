@@ -455,8 +455,16 @@ export interface SetupProbeResult {
 }
 
 export interface WsMessage {
-  type: 'metrics' | 'event' | 'connection' | 'capabilities' | 'hello';
+  type: 'metrics' | 'event' | 'connection' | 'capabilities' | 'hello' | 'now-playing';
   data: unknown;
+}
+
+/** Что станция играет прямо сейчас — для статус-бара воспроизведения. */
+export interface NowPlayingStatus {
+  kind: 'sound' | 'music' | 'voice';
+  title: string;
+  detail?: string;
+  since: number;
 }
 
 export interface AuthStatus {
@@ -611,8 +619,8 @@ export interface AdminBarStatus {
   online: number | null;
   /** Distinct devices holding this panel open right now. */
   viewers: number;
-  /** Their addresses as this server sees them: `loopback` or a LAN IP. */
-  viewerAddresses: string[];
+  /** Их ники с экрана входа и адреса, как их видит этот сервер; ник может отсутствовать. */
+  viewersList: Array<{ nick: string | null; address: string }>;
   /** How long this panel process has been running. */
   uptimeSec: number;
   checkedAt: number;

@@ -1,11 +1,16 @@
 import type { WebSocket } from 'ws';
 
 /**
- * Сколько устройств прямо сейчас держат панель открытой на этом сервере. Счёт живёт только здесь:
- * считаются открытые WebSocket-соединения панели по адресу устройства, без имён, вкладок и истории,
- * и никуда не отправляется. Две вкладки на одном телефоне — это одно устройство.
+ * Кто прямо сейчас держит панель открытой на этом сервере. Счёт живёт только здесь: считаются
+ * открытые WebSocket-соединения панели по адресу устройства и нику, выбранному на экране входа,
+ * без истории, и никуда не отправляются. Две вкладки на одном устройстве — одно устройство.
  */
-const connections = new Map<WebSocket, string>();
+interface Viewer {
+  address: string;
+  nick: string | null;
+}
+
+const connections = new Map<WebSocket, Viewer>();
 
 function normalize(address: string | undefined): string {
   if (!address) return 'unknown';
@@ -14,8 +19,19 @@ function normalize(address: string | undefined): string {
   return plain;
 }
 
-export function trackViewer(socket: WebSocket, address: string | undefined): void {
-  connections.set(socket, normalize(address));
+/** Ник приходит из адресной строки WS-запроса: чистим и ограничиваем, прежде чем где-то показать. */
+export function sanitizeNick(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  const cleaned = raw
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, 24);
+  return cleaned.length >= 2 ? cleaned : null;
+}
+
+export function trackViewer(socket: WebSocket, address: string | undefined, nick?: string | null): void {
+  connections.set(socket, { address: normalize(address), nick: sanitizeNick(nick) });
   const forget = (): void => {
     connections.delete(socket);
   };
@@ -24,10 +40,17 @@ export function trackViewer(socket: WebSocket, address: string | undefined): voi
 }
 
 export function viewerCount(): number {
-  return new Set(connections.values()).size;
+  return new Set([...connections.values()].map((viewer) => viewer.address)).size;
 }
 
-/** Distinct addresses of the devices holding the panel open right now, sorted for a stable list. */
-export function viewerAddresses(): string[] {
-  return [...new Set(connections.values())].sort();
+export function viewerIdentities(): Array<{ nick: string | null; address: string }> {
+  const byAddress = new Map<string, string | null>();
+  for (const viewer of connections.values()) {
+    const existing = byAddress.get(viewer.address);
+    // Ник первого соединения с устройства живёт, пока хотя бы одна вкладка открыта.
+    if (existing == null || viewer.nick) byAddress.set(viewer.address, viewer.nick ?? existing ?? null);
+  }
+  return [...byAddress.entries()]
+    .map(([address, nick]) => ({ address, nick }))
+    .sort((a, b) => a.address.localeCompare(b.address));
 }

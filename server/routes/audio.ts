@@ -13,6 +13,7 @@ import { assertPlayableSoundPath } from '../security/paths.ts';
 import { findPlayers, playBufferOnStation, playDeviceFile } from '../voice.ts';
 import { percentToLevel, percentToRaw, rawToPercent } from '../volumeScale.ts';
 import { clamp } from '../util.ts';
+import { clearNowPlaying, setNowPlaying } from '../nowPlaying.ts';
 
 export const audioRouter = Router();
 
@@ -170,16 +171,22 @@ audioRouter.post(
     if (!parsed.success) throw new AccError('BAD_REQUEST', 'Нужен путь к звуку на станции', 400);
     const remotePath = assertPlayableSoundPath(parsed.data.path);
     const adapter = await connectionManager.awaitReady(ACTION_READY_WAIT_MS, { verifyShell: true });
-    const played = await playDeviceFile(adapter, remotePath);
-    eventLog.append({
-      level: 'info',
-      module: 'audio',
-      operation: 'play',
-      result: 'ok',
-      message: `Играем ${remotePath.split('/').pop() ?? 'звук'}`,
-      details: { ...played, path: remotePath },
-    });
-    sendOk(res, { ...played, path: remotePath });
+    const title = remotePath.split('/').pop() ?? 'звук';
+    setNowPlaying({ kind: 'sound', title });
+    try {
+      const played = await playDeviceFile(adapter, remotePath);
+      eventLog.append({
+        level: 'info',
+        module: 'audio',
+        operation: 'play',
+        result: 'ok',
+        message: `Играем ${title}`,
+        details: { ...played, path: remotePath },
+      });
+      sendOk(res, { ...played, path: remotePath });
+    } finally {
+      clearNowPlaying('sound');
+    }
   }),
 );
 
@@ -204,7 +211,13 @@ audioRouter.post(
       );
     }
     const adapter = await connectionManager.awaitReady(ACTION_READY_WAIT_MS, { verifyShell: true });
-    const played = await playBufferOnStation(adapter, file.buffer, 'wav');
+    setNowPlaying({ kind: 'sound', title: file.originalname || 'звук из браузера' });
+    let played;
+    try {
+      played = await playBufferOnStation(adapter, file.buffer, 'wav');
+    } finally {
+      clearNowPlaying('sound');
+    }
     eventLog.append({
       level: 'info',
       module: 'audio',

@@ -1,4 +1,4 @@
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import type {
   AccEvent,
   AppSettings,
@@ -10,12 +10,14 @@ import type {
   ConnectionStatus,
   DeviceInfo,
   MetricsSample,
+  NowPlayingStatus,
   PublicSettings,
   RepoInsights,
   ThemeMode,
   WsMessage,
 } from '@shared/types';
 import { api, errorMessage } from './api';
+import { nick } from './nick';
 
 export type ToastKind = 'ok' | 'error' | 'info';
 
@@ -45,6 +47,7 @@ export const store = reactive({
   insights: null as RepoInsights | null,
   presence: { online: null as number | null, viewers: null as number | null, windowSec: 600 },
   wsState: 'offline' as 'offline' | 'connecting' | 'online',
+  nowPlaying: null as NowPlayingStatus | null,
   theme: 'light' as 'light' | 'dark',
   themeMode: 'system' as ThemeMode,
   toasts: [] as ToastItem[],
@@ -394,6 +397,10 @@ function handleWsMessage(raw: string): void {
       store.warnings = payload.warnings ?? [];
       break;
     }
+    case 'now-playing': {
+      store.nowPlaying = message.data as NowPlayingStatus | null;
+      break;
+    }
     case 'event': {
       const event = message.data as AccEvent;
       if (!event?.id) return;
@@ -421,7 +428,8 @@ export function connectWs(): void {
   }
   store.wsState = 'connecting';
   const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-  const next = new WebSocket(`${protocol}://${window.location.host}/ws`);
+  const nickQuery = nick.value ? `?nick=${encodeURIComponent(nick.value)}` : '';
+  const next = new WebSocket(`${protocol}://${window.location.host}/ws${nickQuery}`);
   socket = next;
   next.addEventListener('open', () => {
     store.wsState = 'online';
@@ -467,6 +475,23 @@ function bindWakeRecovery(): void {
     revive();
   });
 }
+
+// Ник спрашивается перед входом; если сокет успел открыться до ответа — переподключаемся,
+// чтобы сервер сразу увидел, кто именно сидит в панели.
+watch(nick, (value, previous) => {
+  if (!value || value === previous) return;
+  if (!store.auth.authenticated || !store.booted) return;
+  if (reconnectTimer) {
+    window.clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  if (socket) {
+    const current = socket;
+    socket = null;
+    current.close();
+  }
+  connectWs();
+});
 
 function stopWs(): void {
   if (reconnectTimer) {

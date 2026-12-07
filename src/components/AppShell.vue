@@ -31,6 +31,7 @@ import {
 import StatusPill from './StatusPill.vue';
 import SocialLinks from './SocialLinks.vue';
 import AdminBar from './AdminBar.vue';
+import PlaybackBar from './PlaybackBar.vue';
 import UpdateBanner from './UpdateBanner.vue';
 import DevicePortrait from './DevicePortrait.vue';
 import { detectDeviceVisual } from '@/lib/deviceVisual';
@@ -298,6 +299,8 @@ async function refresh(): Promise<void> {
       <UpdateBanner />
 
       <RouterView />
+
+      <PlaybackBar />
 
       <AdminBar />
 

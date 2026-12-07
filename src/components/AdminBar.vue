@@ -27,9 +27,11 @@ async function load(): Promise<void> {
 }
 
 const who = computed(() => {
-  const list = status.value?.viewerAddresses ?? [];
+  const list = status.value?.viewersList ?? [];
   if (!list.length) return '—';
-  return list.map((address) => (address === 'loopback' ? 'этот компьютер' : address)).join(', ');
+  return list
+    .map((viewer) => viewer.nick ?? (viewer.address === 'loopback' ? 'этот компьютер' : viewer.address))
+    .join(', ');
 });
 
 onMounted(() => {
@@ -75,7 +77,7 @@ onBeforeUnmount(() => {
     </span>
     <span
       class="admin-bar__item admin-bar__item--who"
-      title="Устройства, у которых панель открыта прямо сейчас — по адресам, как их видит этот сервер. Список живёт только здесь и никуда не отправляется."
+      title="Кто открыл панель прямо сейчас: ники, введённые перед входом, или адреса устройств, как их видит этот сервер. Список живёт только здесь и никуда не отправляется."
     >
       <Users :size="13" />
       в панели:&nbsp;<strong>{{ who }}</strong>

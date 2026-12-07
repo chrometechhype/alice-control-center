@@ -1,6 +1,7 @@
 import type { StationAdapter } from './adapters/StationAdapter.ts';
 import { connectionManager } from './connection.ts';
 import { eventLog } from './events.ts';
+import { clearNowPlaying, setNowPlaying } from './nowPlaying.ts';
 
 /**
  * The station's own sound (Alice's voice, music, the panel's clips) is played by quasar's media
@@ -387,6 +388,12 @@ export interface AudioRouteResult {
 let music: MusicMode = 'off';
 let misses = 0;
 
+/** Keeps the panel-wide "now playing" bar in sync with the music (external Bluetooth player) mode. */
+function syncMusicNowPlaying(): void {
+  if (music === 'on') setNowPlaying({ kind: 'music', title: 'Яндекс Музыка', detail: 'в наушниках' });
+  else clearNowPlaying('music');
+}
+
 export function audioRouteMusicMode(): MusicMode {
   return music;
 }
@@ -445,6 +452,7 @@ export async function setMusicMode(adapter: StationAdapter, on: boolean): Promis
     // restart of the assistant, silently and far from this switch.
     if (on) await runRoute(adapter, 'overlay-off', 180_000).catch(() => undefined);
     music = 'off';
+    syncMusicNowPlaying();
     return {
       music: 'off',
       restarted: false,
@@ -452,6 +460,7 @@ export async function setMusicMode(adapter: StationAdapter, on: boolean): Promis
     };
   }
   music = /ACC_OVERLAY_ON|ACC_OVERLAY_UNCHANGED/.test(text) ? 'on' : 'off';
+  syncMusicNowPlaying();
   return { music, restarted };
 }
 
@@ -468,7 +477,10 @@ export async function audioRouteState(
     const match = /ACC_STATE on ([0-9A-F:]{17})/i.exec(text);
     cached = { address: match ? match[1].toUpperCase() : null, at: Date.now() };
     const overlay = /ACC_OVERLAY (on|off|unsupported)/i.exec(text);
-    if (overlay) music = overlay[1].toLowerCase() as MusicMode;
+    if (overlay) {
+      music = overlay[1].toLowerCase() as MusicMode;
+      syncMusicNowPlaying();
+    }
   } catch {
     // An unreachable column is not the same as «the route is off»; keep the last known answer.
     cached = cached ?? { address: null, at: Date.now() };
@@ -582,6 +594,11 @@ export async function switchAudioToSpeaker(adapter: StationAdapter): Promise<Aud
     const failed = /ACC_MEDIAD_TIMEOUT|ACC_NO_MEDIAD/.test(text);
     cached = null;
     misses = 0;
+    if (!failed) {
+      // With the sound file restored there is no external player route left, so music mode is over.
+      music = 'off';
+      syncMusicNowPlaying();
+    }
     return {
       on: false,
       address: null,

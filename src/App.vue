@@ -3,8 +3,10 @@ import { computed, onMounted, watchEffect } from 'vue';
 import { AudioLines, LoaderCircle } from '@lucide/vue';
 import AppShell from './components/AppShell.vue';
 import WelcomeDialog from './components/WelcomeDialog.vue';
+import NickGate from './components/NickGate.vue';
 import LoginView from './views/LoginView.vue';
 import { detectDeviceVisual, LITE2_COLORS, stationLook } from './lib/deviceVisual';
+import { nick } from './lib/nick';
 import { initStore, store } from './lib/store';
 
 const visual = computed(() => detectDeviceVisual(store.info));
@@ -38,6 +40,7 @@ onMounted(() => {
     </div>
   </div>
   <LoginView v-else-if="!store.auth.authenticated" />
+  <NickGate v-else-if="!nick" />
   <template v-else>
     <AppShell />
     <WelcomeDialog />
