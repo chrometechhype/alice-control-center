@@ -104,10 +104,24 @@ export class MetricsService extends EventEmitter {
     this.sampleInFlight = true;
     const startedAt = Date.now();
     try {
-      const { stdout } = await adapter.exec(METRICS_SCRIPT, {
-        timeoutMs: 12_000,
-        maxBytes: 200_000,
-      });
+      let stdout: string;
+      try {
+        ({ stdout } = await adapter.exec(METRICS_SCRIPT, {
+          timeoutMs: 12_000,
+          maxBytes: 200_000,
+        }));
+      } catch {
+        // The station resets the link under us every couple of minutes, and the manager switches
+        // to the warm spare within milliseconds of the reset. One quiet retry turns that switch
+        // into a non-event instead of a «Не удалось получить метрики» warning on every reset.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const current = this.getAdapter();
+        if (!current?.isConnected()) throw new Error('связь переключается на резервный канал');
+        ({ stdout } = await current.exec(METRICS_SCRIPT, {
+          timeoutMs: 12_000,
+          maxBytes: 200_000,
+        }));
+      }
       const sections = parseSections(stdout);
       const cpuNow = parseCpuStat(sections.STAT ?? '');
       const cpuPct = computeCpuPct(this.previousCpu, cpuNow);

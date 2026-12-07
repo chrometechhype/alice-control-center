@@ -10,7 +10,7 @@ import type {
   StabilityMode,
 } from '../shared/types.ts';
 import { SshAdapter } from './adapters/SshAdapter.ts';
-import type { StationAdapter } from './adapters/StationAdapter.ts';
+import type { AdapterStats, StationAdapter } from './adapters/StationAdapter.ts';
 import {
   getSettings,
   loadConfig,
@@ -42,6 +42,19 @@ const LONG_REVIVAL_AFTER_CYCLES = 2;
 /** Full /24 sweeps cost the laptop and the network; a moved station still needs one soon. */
 const SWEEP_THROTTLE_MS = 20_000;
 const METRICS_DEATH_STREAK = 3;
+/**
+ * The spare is born this long after the connection it backs up. The station resets links in bursts
+ * (observed lifetimes 20-140 s, often clustered), so no offset guarantees isolation — the pairing
+ * with the wait-for-build path in handleUnexpectedClose is what absorbs the collisions.
+ */
+const STANDBY_DELAY_MS = 3_000;
+/**
+ * A drop the fast ladder heals within this window is not reported as an outage: the status stays
+ * «connected» and the journal gets a calm recovery line instead of a red warning. Observed
+ * recoveries after the station's resets take ~2-3 s, so 8 s gives the ladder headroom.
+ */
+const HEAL_QUIET_MS = 8_000;
+const HEAL_QUIET_SEC = HEAL_QUIET_MS / 1000;
 /** A reboot is only declared when the wall clock and `/proc/uptime` disagree by this much… */
 const REBOOT_MIN_GAP_SEC = 300;
 /** …and only for a device that has been up no longer than this, so a laptop clock jump is not a reboot. */
@@ -104,6 +117,15 @@ export class ConnectionManager extends EventEmitter {
   private lastUptime: { uptimeSec: number; at: number } | null = null;
   private readonly stability = new StabilityMonitor(Math.max(2000, loadConfig().settings.pollIntervalMs));
   private stabilityMode: StabilityMode | null = null;
+  private standby: SshAdapter | null = null;
+  private standbyHost: { host: string; port: number } | null = null;
+  private standbyBuilding: Promise<void> | null = null;
+  private standbyTimer: NodeJS.Timeout | null = null;
+  private healing: {
+    reason: string;
+    startedAt: number;
+    stats: AdapterStats | null;
+  } | null = null;
 
   constructor() {
     super();
@@ -130,7 +152,9 @@ export class ConnectionManager extends EventEmitter {
       const duration = this.metrics.getLastDurationMs();
       if (duration != null) this.stability.recordRead(duration);
       this.tunePolling();
-      if (this.metricsErrorStreak === 1) {
+      // A single failed poll during quiet healing is part of a drop the ladder is already
+      // absorbing — saying «Не удалось получить метрики» for each of those defeats the point.
+      if (this.metricsErrorStreak === 1 && !this.healing) {
         eventLog.append({
           level: 'warn',
           module: 'system',
@@ -145,8 +169,7 @@ export class ConnectionManager extends EventEmitter {
         this.metricsErrorStreak >= METRICS_DEATH_STREAK &&
         this.status.state === 'connected' &&
         !this.connectPromise
-      ) {
-        const dying = this.adapter;
+      ) {        const dying = this.adapter;
         if (!dying) return;
         void this.teardownAdapter().then(() => this.handleUnexpectedClose('метрики не приходят', dying));
       }
@@ -240,8 +263,9 @@ export class ConnectionManager extends EventEmitter {
           .then((result) => result.code === 0)
           .catch(() => false);
         if (alive) return adapter;
+        const dying = adapter;
         await this.teardownAdapter();
-        this.handleUnexpectedClose('оболочка станции не отвечает');
+        this.handleUnexpectedClose('оболочка станции не отвечает', dying);
         continue;
       }
       if (!this.config) {
@@ -250,7 +274,9 @@ export class ConnectionManager extends EventEmitter {
       if (this.manualDisconnect) {
         throw new AccError('NOT_CONNECTED', 'Панель отключилась вручную — нажмите «Подключить»', 409);
       }
-      if (!kicked && !this.connectPromise) {
+      // A spare build in flight is a recovery already under way: kicking a full connect here would
+      // race it and turn a seamless switch back into a visible reconnect.
+      if (!kicked && !this.connectPromise && !this.standbyBuilding) {
         kicked = true;
         void this.connect(undefined, { persist: false, source: 'await-ready' }).catch(() => undefined);
       }
@@ -405,6 +431,9 @@ export class ConnectionManager extends EventEmitter {
     const persist = options.persist ?? true;
     this.manualDisconnect = false;
     this.stopReconnect();
+    // A deliberate connect ends the quiet-healing window honestly: the drop it was hiding becomes
+    // a normal recovery line, and the UI sees the real connecting state.
+    if (options.source !== 'auto-reconnect' && this.healing) this.flushHealing(Date.now());
     await this.teardownAdapter();
     // Re-homing rewrites this.config, so the address being tried has to live there before the probe.
     this.config = { ...target };
@@ -421,14 +450,16 @@ export class ConnectionManager extends EventEmitter {
     const resolved = this.config ?? target;
 
     this.config = { ...resolved };
-    this.status = {
-      state: 'connecting',
-      transport: resolved.transport,
-      host: resolved.host,
-      port: resolved.port,
-      username: resolved.username,
-    };
-    this.emit('status', this.getStatus());
+    if (!this.healing) {
+      this.status = {
+        state: 'connecting',
+        transport: resolved.transport,
+        host: resolved.host,
+        port: resolved.port,
+        username: resolved.username,
+      };
+      this.emit('status', this.getStatus());
+    }
 
     if (resolved.transport !== 'ssh') {
       this.status = {
@@ -450,6 +481,9 @@ export class ConnectionManager extends EventEmitter {
       await adapter.connect();
       const probe = await runProbe(adapter);
       this.applyProbe(probe);
+      // The link is back: first say how the drop ended (a calm heal or a real outage), then the
+      // regular «Подключено» line. While the quiet window was active the UI never left «connected».
+      if (this.healing) this.flushHealing(Date.now());
       this.status = {
         state: 'connected',
         transport: resolved.transport,
@@ -466,6 +500,7 @@ export class ConnectionManager extends EventEmitter {
       if (persist) saveConnection(resolved);
       await this.learnIdentity(probe);
       this.metrics.start();
+      this.scheduleStandby();
       this.emit('status', this.getStatus());
       this.emit('probe', probe);
       eventLog.append({
@@ -485,21 +520,26 @@ export class ConnectionManager extends EventEmitter {
     } catch (error) {
       const message = safeErrorMessage(error);
       const autoRetry = options.source === 'auto-reconnect';
-      this.status = {
-        state: autoRetry ? 'reconnecting' : 'error',
-        transport: resolved.transport,
-        host: resolved.host,
-        port: resolved.port,
-        username: resolved.username,
-        lastError: autoRetry ? undefined : message,
-        reconnectAttempt: autoRetry ? this.attempts : undefined,
-        nextRetryAt: autoRetry ? this.status.nextRetryAt : undefined,
-        connectedAt: autoRetry ? this.status.connectedAt : undefined,
-      };
+      if (!this.healing) {
+        // During quiet healing a failed attempt is not shown: the ladder just tries again, and the
+        // status stays «connected» until either success or the quiet window runs out.
+        this.status = {
+          state: autoRetry ? 'reconnecting' : 'error',
+          transport: resolved.transport,
+          host: resolved.host,
+          port: resolved.port,
+          username: resolved.username,
+          lastError: autoRetry ? undefined : message,
+          reconnectAttempt: autoRetry ? this.attempts : undefined,
+          nextRetryAt: autoRetry ? this.status.nextRetryAt : undefined,
+          connectedAt: autoRetry ? this.status.connectedAt : undefined,
+        };
+        this.emit('status', this.getStatus());
+      }
       this.adapter = null;
       await adapter.disconnect().catch(() => undefined);
       this.metrics.stop();
-      this.emit('status', this.getStatus());
+      if (!this.healing) this.emit('status', this.getStatus());
       if (!autoRetry) {
         eventLog.append({
           level: 'error',
@@ -520,9 +560,11 @@ export class ConnectionManager extends EventEmitter {
     this.manualDisconnect = true;
     this.stopReconnect();
     this.metrics.stop();
+    this.healing = null;
     // A deliberate disconnect is not instability: the next session starts with a clean slate.
     this.stability.reset();
     this.stabilityMode = null;
+    await this.discardStandby();
     await this.teardownAdapter();
     this.status = {
       state: 'disconnected',
@@ -567,6 +609,7 @@ export class ConnectionManager extends EventEmitter {
   dispose(): void {
     this.stopReconnect();
     this.metrics.stop();
+    void this.discardStandby();
     void this.teardownAdapter();
   }
 
@@ -613,6 +656,77 @@ export class ConnectionManager extends EventEmitter {
     });
   }
 
+  /**
+   * A warm spare connection to the same station. The Lite 2 resets the TCP link itself every
+   * ~46-90 s of a session's life — the journal shows `read ECONNRESET` with keepalives flowing
+   * right up to the reset, so this is the station dropping the channel, not an idle timeout. A
+   * full reconnect (handshake, probe, metrics restart) turns each reset into a visible outage;
+   * with an already-authenticated spare the switch is instantaneous and the panel never leaves
+   * the «connected» state.
+   */
+  private scheduleStandby(delayMs = STANDBY_DELAY_MS): void {
+    if (this.standbyTimer) return;
+    this.standbyTimer = setTimeout(() => {
+      this.standbyTimer = null;
+      this.ensureStandby();
+    }, delayMs);
+  }
+
+  private ensureStandby(): void {
+    if (this.manualDisconnect || !this.config || this.config.transport !== 'ssh') return;
+    // A spare only makes sense while the primary it backs up is alive.
+    if (!this.adapter?.isConnected()) return;
+    const port = this.config.port ?? 22;
+    const spare = this.standby;
+    if (spare?.isConnected() && this.standbyHost?.host === this.config.host && this.standbyHost.port === port) {
+      return;
+    }
+    if (this.standbyBuilding) return;
+    void this.discardStandby();
+    this.standbyBuilding = (async () => {
+      try {
+        const config = this.config;
+        if (!config || this.manualDisconnect) return;
+        const next = new SshAdapter(config);
+        next.on('closed', () => {
+          if (this.standby === next) {
+            this.standby = null;
+            this.standbyHost = null;
+            // A spare that died while waiting is rebuilt quietly; the primary link is unaffected.
+            this.scheduleStandby(2_000);
+          }
+        });
+        // The manager must also hear about the death of this adapter after it is promoted: without
+        // this listener a promoted primary dies silently, and the next read quietly does a full
+        // reconnect. While it is still a spare, this handler is a no-op — the primary is a
+        // different adapter and the guard in handleUnexpectedClose turns it away.
+        next.on('closed', (reason?: string) => this.handleUnexpectedClose(reason, next));
+        await next.connect();
+        if (this.manualDisconnect || this.standby !== null) {
+          await next.disconnect().catch(() => undefined);
+          return;
+        }
+        this.standby = next;
+        this.standbyHost = { host: config.host, port: config.port ?? 22 };
+      } catch {
+        this.scheduleStandby(2_000);
+      } finally {
+        this.standbyBuilding = null;
+      }
+    })();
+  }
+
+  private async discardStandby(): Promise<void> {
+    if (this.standbyTimer) {
+      clearTimeout(this.standbyTimer);
+      this.standbyTimer = null;
+    }
+    const spare = this.standby;
+    this.standby = null;
+    this.standbyHost = null;
+    if (spare) await spare.disconnect().catch(() => undefined);
+  }
+
   private handleUnexpectedClose(reason = 'transport closed', closed?: StationAdapter): void {
     // Retiring must be precise about *which* transport died. A teardown can outlast itself: while
     // the dead adapter disconnects (up to 3 s), a pending request may already have rebuilt the
@@ -621,51 +735,144 @@ export class ConnectionManager extends EventEmitter {
     if (this.manualDisconnect) return;
     if (closed && this.adapter !== null && this.adapter !== closed) return;
     if (this.connectPromise) return;
+    if (closed && this.status.state === 'connected' && !this.healing) {
+      // The station reset the link and a spare is already authenticated: switch to it in place.
+      // The status stays «connected» with the same connectedAt, the metrics poll continues on the
+      // spare, no drop is recorded and the journal gets a calm info line instead of a red warning.
+      if (this.standby?.isConnected()) {
+        this.promoteStandby(closed, reason);
+        return;
+      }
+      // The station kills links in bursts, so the spare is sometimes mid-build right now. Holding
+      // the «connected» state for the second or two the build needs beats flashing «потеряно» for
+      // a gap the spare is about to cover; if it fails to come up, recovery runs as before.
+      if (this.standbyBuilding) {
+        const building = this.standbyBuilding;
+        void building.then(() => {
+          if (this.manualDisconnect || this.connectPromise || this.healing) return;
+          if (this.standby?.isConnected() && this.status.state === 'connected') {
+            this.promoteStandby(closed, reason);
+            return;
+          }
+          this.enterRecovery(reason);
+        });
+        return;
+      }
+    }
+    this.enterRecovery(reason);
+  }
+
+  private promoteStandby(closed: StationAdapter, reason: string): void {
+    const spare = this.standby;
+    if (!spare?.isConnected()) return;
+    this.standby = null;
+    this.standbyHost = null;
+    this.adapter = spare;
+    void closed.disconnect().catch(() => undefined);
+    // Rebuild the spare right away: the link that just died was reset seconds ago, so a fresh
+    // connection started now lives through the longest quiet stretch of the reset cycle.
+    this.scheduleStandby(0);
+    eventLog.append({
+      level: 'info',
+      module: 'connection',
+      operation: 'connection-lost',
+      result: 'ok',
+      message: 'Станция сбросила канал — переключились на резервное соединение без паузы',
+      details: { reason },
+    });
+  }
+
+  private enterRecovery(reason: string): void {
+    if (this.manualDisconnect || this.connectPromise) return;
     const wasConnected = this.status.state === 'connected';
     // Read the stats before the reference is dropped: alongside the reason they show what the
     // session was doing when it died — a channel the station refused differs from one we let time out.
     const stats = this.adapter?.getStats?.() ?? null;
     this.metrics.stop();
     this.adapter = null;
+    if (wasConnected) {
+      if (!this.healing) this.healing = { reason, startedAt: Date.now(), stats };
+      // A short drop the fast ladder heals in a couple of seconds is not shown as an outage: the
+      // status keeps «connected», and the journal gets a calm line when the link returns. Only a
+      // recovery that drags past the quiet window becomes a visible «потеряно».
+      if (Date.now() - this.healing.startedAt <= HEAL_QUIET_MS) {
+        if (this.config?.autoReconnect && !this.manualDisconnect) this.scheduleReconnect();
+        return;
+      }
+      this.flushHealing(Date.now());
+      this.status = {
+        state: 'reconnecting',
+        transport: this.config?.transport ?? null,
+        host: this.config?.host,
+        port: this.config?.port,
+        username: this.config?.username,
+        lastError: undefined,
+      };
+      this.emit('status', this.getStatus());
+      if (this.config?.autoReconnect && !this.manualDisconnect) this.scheduleReconnect();
+      return;
+    }
     this.status = {
-      state: wasConnected ? 'reconnecting' : 'error',
+      state: 'error',
       transport: this.config?.transport ?? null,
       host: this.config?.host,
       port: this.config?.port,
       username: this.config?.username,
-      lastError: wasConnected ? undefined : this.status.lastError,
-      connectedAt: wasConnected ? this.status.connectedAt : undefined,
+      lastError: this.status.lastError,
     };
     this.emit('status', this.getStatus());
-    if (wasConnected) {
-      this.stability.recordDrop();
+  }
+
+  /**
+   * Says how a drop ended: either as a seamless heal — an info line with the recovery time — or,
+   * past the quiet window, as a real outage with the drop recorded in the stability monitor.
+   */
+  private flushHealing(recoveredAt: number): void {
+    const healing = this.healing;
+    this.healing = null;
+    if (!healing) return;
+    const tookSec = Math.max(0, Math.round((recoveredAt - healing.startedAt) / 1000));
+    if (tookSec <= HEAL_QUIET_SEC) {
       eventLog.append({
-        level: 'warn',
+        level: 'info',
         module: 'connection',
         operation: 'connection-lost',
-        result: 'error',
-        message: 'Соединение с устройством потеряно, восстанавливаем',
-        details: {
-          reason,
-          ...(stats
-            ? {
-                sessionSec: Math.max(0, Math.round((Date.now() - stats.startedAt) / 1000)),
-                refusedOpens: stats.refusedOpens,
-                timedOutExecs: stats.timedOutExecs,
-                execRetries: stats.retries,
-              }
-            : {}),
-        },
+        result: 'ok',
+        message: `Станция сбросила канал — панель восстановилась за ${tookSec} с, обрыва не было`,
+        details: { reason: healing.reason, recoverySec: tookSec },
       });
+      return;
     }
-    if (this.config?.autoReconnect && !this.manualDisconnect) {
-      this.scheduleReconnect();
-    }
+    this.stability.recordDrop();
+    eventLog.append({
+      level: 'warn',
+      module: 'connection',
+      operation: 'connection-lost',
+      result: 'error',
+      message: 'Соединение с устройством потеряно, восстанавливаем',
+      details: {
+        reason: healing.reason,
+        recoverySec: tookSec,
+        ...(healing.stats
+          ? {
+              sessionSec: Math.max(0, Math.round((healing.startedAt - healing.stats.startedAt) / 1000)),
+              refusedOpens: healing.stats.refusedOpens,
+              timedOutExecs: healing.stats.timedOutExecs,
+              execRetries: healing.stats.retries,
+            }
+          : {}),
+      },
+    });
   }
 
   private scheduleReconnect(): void {
     if (!this.config) return;
     if (this.reconnectTimer || this.revivalTimer || this.connectPromise) return;
+    // Past the quiet window a drop stops being hidden: it is recorded and said out loud, and the
+    // UI finally sees «переподключаемся» instead of a status that lied about being connected.
+    if (this.healing && Date.now() - this.healing.startedAt > HEAL_QUIET_MS) {
+      this.flushHealing(Date.now());
+    }
     if (this.attempts >= MAX_FAST_ATTEMPTS) {
       // Giving up entirely was the worst part of the old behaviour: the station comes back
       // after a reboot or a new DHCP lease, and the panel stayed dead until a manual retry.
@@ -708,14 +915,23 @@ export class ConnectionManager extends EventEmitter {
     const base = this.attempts === 0 ? 800 : Math.min(20_000, 1500 * 2 ** (this.attempts - 1));
     const delay = this.stability.reconnectDelay(base);
     this.attempts += 1;
-    this.status = {
-      ...this.status,
-      state: 'reconnecting',
-      lastError: undefined,
-      reconnectAttempt: this.attempts,
-      nextRetryAt: Date.now() + delay,
-    };
-    this.emit('status', this.getStatus());
+    // While the quiet window is open the ladder runs silently: the status stays «connected», the
+    // nextRetryAt bookkeeping still happens on the internal status object.
+    if (!this.healing) {
+      this.status = {
+        ...this.status,
+        state: 'reconnecting',
+        lastError: undefined,
+        reconnectAttempt: this.attempts,
+        nextRetryAt: Date.now() + delay,
+      };
+      this.emit('status', this.getStatus());
+    } else {
+      this.status = {
+        ...this.status,
+        nextRetryAt: Date.now() + delay,
+      };
+    }
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       void this.connect(undefined, { persist: false, source: 'auto-reconnect' }).catch(() => {
@@ -788,6 +1004,9 @@ export class ConnectionManager extends EventEmitter {
     if (!config || !found || config.host === found.host) return;
     this.config = { ...config, host: found.host, port: found.port, mac: found.mac ?? config.mac };
     saveConnection(this.config);
+    // The spare is authenticated against the old address; keeping it would make the next «seamless»
+    // switch a guaranteed failure.
+    void this.discardStandby();
     eventLog.append({
       level: 'info',
       module: 'connection',
