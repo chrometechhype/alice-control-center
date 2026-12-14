@@ -6,8 +6,11 @@ import type { AlicePlayerStatus, NowPlayingStatus } from '../shared/types.ts';
 
 /**
  * The station ships `q cli`, a small console over the same local aliced socket that Alice's voice
- * uses. `q <text>` is the text-input path (`Vins.TextInput`), `p/o/n/l` control the player. Nothing
- * here goes through the cloud and no OAuth token is involved — the station does the work itself.
+ * uses. `q <text>` is the text-input path (`Vins.TextInput`).
+ * 
+ * Player keys (p/n/l/o) in q cli do NOT work — they hit "Not connected to PlaybackControlCapability".
+ * Instead we send voice-style text commands to Alice: "пауза", "продолжи", "следующий трек", "предыдущий трек".
+ * Nothing here goes through the cloud and no OAuth token is involved — the station does the work itself.
  */
 const CLI = '/system/vendor/quasar/q cli';
 const MAX_TEXT = 300;
@@ -16,11 +19,11 @@ const MIN_GAP_MS = 2500;
 
 export type AlicePlayerAction = 'play_pause' | 'pause' | 'next' | 'prev';
 
-const PLAYER_KEYS: Record<AlicePlayerAction, { key: string; label: string }> = {
-  play_pause: { key: 'p', label: 'Пауза/продолжить' },
-  pause: { key: 'o', label: 'Пауза' },
-  next: { key: 'n', label: 'Следующий трек' },
-  prev: { key: 'l', label: 'Предыдущий трек' },
+const PLAYER_COMMANDS: Record<AlicePlayerAction, { text: string; label: string }> = {
+  play_pause: { text: 'продолжи', label: 'Продолжить' },
+  pause: { text: 'пауза', label: 'Пауза' },
+  next: { text: 'следующий трек', label: 'Следующий трек' },
+  prev: { text: 'предыдущий трек', label: 'Предыдущий трек' },
 };
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -47,7 +50,11 @@ function normalizeCommand(text: string): string {
 }
 
 function scriptFor(line: string, holdSeconds: number): string {
-  return `( printf '%s\\n' ${shellQuote(line)}; sleep ${holdSeconds}; printf 'x\\n' ) | ${CLI}`;
+  // Use printf with explicit UTF-8 locale; escape backslashes and special chars for shell
+  const escaped = line
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "'\\''");
+  return `( export LANG=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8; printf 'q %s\\n' '${escaped}'; sleep ${holdSeconds}; printf 'x\\n' ) | ${CLI}`;
 }
 
 function enqueue<T>(task: () => Promise<T>): Promise<T> {
@@ -102,9 +109,9 @@ export async function sendAliceCommand(text: string): Promise<{ sent: true; text
 export async function sendPlayerAction(
   action: AlicePlayerAction,
 ): Promise<{ sent: true; action: AlicePlayerAction }> {
-  const entry = PLAYER_KEYS[action];
+  const entry = PLAYER_COMMANDS[action];
   if (!entry) throw new AccError('BAD_PLAYER_ACTION', 'Неизвестная команда плеера', 400);
-  await runCli(entry.key, 1);
+  await runCli(`q ${entry.text}`);
   lastAction = entry.label;
   lastActionAt = Date.now();
   eventLog.append({
@@ -112,9 +119,46 @@ export async function sendPlayerAction(
     module: 'alice',
     operation: 'player',
     result: 'ok',
-    message: `Плеер станции: ${entry.label.toLowerCase()}`,
+    message: `Плеер станции (через Алису): ${entry.text}`,
   });
   return { sent: true, action };
+}
+
+/** Parse maind.log (and .1) for the latest track_start event (local track info). */
+export async function getCurrentTrackFromLogs(): Promise<{
+  trackId: string;
+  url: string;
+  bitrate: number;
+  codec: string;
+  quality: string;
+  startedAt: number;
+} | null> {
+  const adapter = await connectionManager.awaitReady(ACTION_READY_WAIT_MS, { verifyShell: true });
+  // Check both maind.log and maind.log.1 (rotated) - combined search
+  const result = await adapter.exec(
+    `grep -a 'event=track_start' /data/quasar/daemons_logs/maind.log /data/quasar/daemons_logs/maind.log.1 2>/dev/null | tail -1`,
+    { timeoutMs: 10_000, maxBytes: 10_000 }
+  );
+  const line = result.stdout.trim();
+  if (!line) return null;
+
+  // Extract JSON payload from log line: ... event=track_start, payload={...}
+  const match = line.match(/event=track_start,\s*payload=(\{.+\})$/);
+  if (!match) return null;
+
+  try {
+    const payload = JSON.parse(match[1]);
+    return {
+      trackId: payload.id ?? '',
+      url: payload.url ?? '',
+      bitrate: payload.bitrate ?? 0,
+      codec: payload.codec ?? '',
+      quality: payload.quality ?? '',
+      startedAt: Date.now(), // approximate; log timestamp parsing would need more work
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function getAlicePlayerStatus(): AlicePlayerStatus {

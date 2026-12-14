@@ -10,8 +10,9 @@ import {
   Pause,
   RefreshCw,
   Send,
+  ExternalLink,
 } from '@lucide/vue';
-import type { AlicePlayerStatus } from '@shared/types';
+import type { AlicePlayerStatus, AliceTrackLogInfo } from '@shared/types';
 import OfflineState from '@/components/OfflineState.vue';
 import { api, errorMessage } from '@/lib/api';
 import { everConnected, pushToast } from '@/lib/store';
@@ -28,10 +29,12 @@ const QUICK_COMMANDS = [
 ];
 
 const status = ref<AlicePlayerStatus | null>(null);
+const trackLog = ref<AliceTrackLogInfo | null>(null);
 const command = ref('');
 const sending = ref(false);
 const playerBusy = ref('');
 const loading = ref(false);
+const trackLoading = ref(false);
 
 async function load(showToast = false): Promise<void> {
   loading.value = true;
@@ -45,6 +48,18 @@ async function load(showToast = false): Promise<void> {
   }
 }
 
+async function loadTrack(): Promise<void> {
+  trackLoading.value = true;
+  try {
+    const { track } = await api.get<{ track: AliceTrackLogInfo | null }>('/alice/player/track');
+    trackLog.value = track;
+  } catch (caught) {
+    trackLog.value = null;
+  } finally {
+    trackLoading.value = false;
+  }
+}
+
 async function send(text?: string): Promise<void> {
   const value = (text ?? command.value).trim();
   if (!value) return;
@@ -54,6 +69,7 @@ async function send(text?: string): Promise<void> {
     command.value = '';
     pushToast('ok', `Команда отправлена: «${value.slice(0, 60)}»`);
     await load();
+    await loadTrack();
   } catch (caught) {
     pushToast('error', errorMessage(caught));
   } finally {
@@ -67,6 +83,7 @@ async function player(action: 'play_pause' | 'pause' | 'next' | 'prev'): Promise
     await api.post('/alice/player', { action });
     pushToast('ok', 'Команда плееру отправлена');
     await load();
+    await loadTrack();
   } catch (caught) {
     pushToast('error', errorMessage(caught));
   } finally {
@@ -74,13 +91,21 @@ async function player(action: 'play_pause' | 'pause' | 'next' | 'prev'): Promise
   }
 }
 
+function openTrackUrl(): void {
+  if (trackLog.value?.url) window.open(trackLog.value.url, '_blank');
+}
+
 let timer: number | undefined;
+let trackTimer: number | undefined;
 onMounted(() => {
   void load();
+  void loadTrack();
   timer = window.setInterval(() => void load(), 5000);
+  trackTimer = window.setInterval(() => void loadTrack(), 10000);
 });
 onUnmounted(() => {
   if (timer) window.clearInterval(timer);
+  if (trackTimer) window.clearInterval(trackTimer);
 });
 </script>
 
@@ -145,8 +170,9 @@ onUnmounted(() => {
 
         <article class="card">
           <div class="card-title"><Music2 :size="15" /> Плеер станции</div>
+          
           <div class="mt-12">
-            <div class="stat-label">Сейчас</div>
+            <div class="stat-label">Сейчас играет</div>
             <div style="font-size: 20px; font-weight: 700; margin-top: 4px">
               {{ status?.nowPlaying?.title || 'Станция не играет через панель' }}
             </div>
@@ -154,6 +180,38 @@ onUnmounted(() => {
               {{ status?.nowPlaying?.detail || 'Название трека станция отдаёт только в облаке — здесь его нет.' }}
             </div>
           </div>
+
+          <template v-if="trackLog">
+            <div class="card card--soft mt-12">
+              <div class="stat-label">Из логов станции (maind.log → track_start)</div>
+              <div class="row mt-8" style="gap: 8px; flex-wrap: wrap; font-size: 13px">
+                <div><strong>Track ID:</strong> {{ trackLog.trackId }}</div>
+                <div><strong>Битрейт:</strong> {{ trackLog.bitrate }} kbps</div>
+                <div><strong>Кодек:</strong> {{ trackLog.codec }}</div>
+                <div><strong>Качество:</strong> {{ trackLog.quality }}</div>
+              </div>
+              <div class="mt-8" style="font-size: 12px; word-break: break-all">
+                <strong>URL потока:</strong><br />
+                <code>{{ trackLog.url }}</code>
+              </div>
+              <button class="btn btn--sm mt-8" @click="openTrackUrl" style="align-self: flex-start">
+                <ExternalLink :size="13" /> Открыть URL
+              </button>
+              <div class="muted mt-4" style="font-size: 11px">
+                ⚠️ Обложка, исполнитель, название и длительность локально недоступны — они в облаке Яндекса.
+              </div>
+            </div>
+          </template>
+          <template v-else-if="trackLoading">
+            <div class="muted mt-12" style="font-size: 12px">
+              <LoaderCircle :size="14" class="spin" /> Загрузка трека из логов…
+            </div>
+          </template>
+          <template v-else>
+            <div class="muted mt-12" style="font-size: 12px">
+              Локальный трек не найден в логах (возможно, музыка не играла).
+            </div>
+          </template>
 
           <div class="row mt-16" style="gap: 8px; flex-wrap: wrap">
             <button class="btn" :disabled="Boolean(playerBusy)" title="Предыдущий трек" @click="player('prev')">
@@ -180,7 +238,7 @@ onUnmounted(() => {
                 · {{ new Date(status.lastActionAt).toLocaleTimeString('ru-RU') }}
               </template>
             </template>
-            <template v-else>Кнопки шлют локальные команды станции.</template>
+            <template v-else>Кнопки шлют команды Алисе («пауза», «продолжи», «следующий трек»).</template>
           </div>
         </article>
       </div>
@@ -189,9 +247,9 @@ onUnmounted(() => {
         <div class="card-title"><Info :size="15" /> Как это устроено</div>
         <ul class="check-list mt-12">
           <li><Info :size="14" /><span>Команда — это текстовый ввод Алисы (<code>Vins.TextInput</code>), тот же, что при голосовом запросе.</span></li>
-          <li><Info :size="14" /><span>Плеер: пауза/продолжить, следующий и предыдущий трек. Громкость — на «Обзоре» и в «Системе».</span></li>
+          <li><Info :size="14" /><span>Плеер: кнопки шлют Алисе текст «пауза», «продолжи», «следующий трек», «предыдущий трек». CLI-клавиши (p/n/l/o) не работают — станция их игнорирует.</span></li>
           <li><Info :size="14" /><span>Между командами панель держит паузу 2,5 секунды — чтобы случайно не устроить Алисе спам.</span></li>
-          <li><Info :size="14" /><span>Название трека локально недоступно; облачный API и токен аккаунта мы намеренно не используем.</span></li>
+          <li><Info :size="14" /><span>Название трека из логов: парсим <code>maind.log</code> за событием <code>track_start</code> (track ID, URL, битрейт, кодек, качество). Обложка, исполнитель, название и длительность — только в облаке, без OAuth недоступны.</span></li>
         </ul>
       </article>
     </template>

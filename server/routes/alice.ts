@@ -6,6 +6,7 @@ import {
   getAlicePlayerStatus,
   sendAliceCommand,
   sendPlayerAction,
+  getCurrentTrackFromLogs,
   type AlicePlayerAction,
 } from '../stationCli.ts';
 
@@ -43,5 +44,13 @@ aliceRouter.post(
       throw new AccError('BAD_PLAYER_ACTION', 'Действие плеера: play_pause, pause, next или prev', 400);
     }
     sendOk(res, await sendPlayerAction(parsed.data.action as AlicePlayerAction));
+  }),
+);
+
+aliceRouter.get(
+  '/player/track',
+  asyncRoute(async (_req, res) => {
+    const track = await getCurrentTrackFromLogs();
+    sendOk(res, { track });
   }),
 );

@@ -482,6 +482,16 @@ export interface AlicePlayerStatus {
   localOnly: boolean;
 }
 
+/** Track info parsed from station logs (maind.log track_start event). No cover/artist/title locally. */
+export interface AliceTrackLogInfo {
+  trackId: string;
+  url: string;
+  bitrate: number;
+  codec: string;
+  quality: string;
+  startedAt: number;
+}
+
 export const AUTOMATION_METRICS = ['cpuPct', 'memPct', 'tempC', 'dataFreePct', 'load1', 'wifiRssi'] as const;
 export type AutomationMetric = (typeof AUTOMATION_METRICS)[number];
 
