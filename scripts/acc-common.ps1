@@ -51,7 +51,7 @@ function Start-AccBackend {
   $env:ACC_PORT = [string]$script:AccPort
   $env:ACC_OWNER = '1'
   Start-Process -FilePath $node.Source `
-    -ArgumentList @($tsx, 'server/index.ts') `
+    -ArgumentList @("`"$tsx`"", 'server/index.ts') `
     -WorkingDirectory $root `
     -WindowStyle Hidden `
     -RedirectStandardOutput (Join-Path $logDir 'server.log') `

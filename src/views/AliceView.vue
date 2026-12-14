@@ -34,7 +34,7 @@ const command = ref('');
 const sending = ref(false);
 const playerBusy = ref('');
 const loading = ref(false);
-const trackLoading = ref(false);
+const trackLoading = ref(true);
 
 async function load(showToast = false): Promise<void> {
   loading.value = true;
@@ -92,7 +92,14 @@ async function player(action: 'play_pause' | 'pause' | 'next' | 'prev'): Promise
 }
 
 function openTrackUrl(): void {
-  if (trackLog.value?.url) window.open(trackLog.value.url, '_blank');
+  if (!trackLog.value?.url) return;
+  try {
+    const url = new URL(trackLog.value.url);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+    window.open(url.href, '_blank', 'noopener,noreferrer');
+  } catch {
+    // Некорректный URL из лога — кнопка просто ничего не делает.
+  }
 }
 
 let timer: number | undefined;
@@ -170,7 +177,6 @@ onUnmounted(() => {
 
         <article class="card">
           <div class="card-title"><Music2 :size="15" /> Плеер станции</div>
-          
           <div class="mt-12">
             <div class="stat-label">Сейчас играет</div>
             <div style="font-size: 20px; font-weight: 700; margin-top: 4px">
@@ -198,7 +204,7 @@ onUnmounted(() => {
                 <ExternalLink :size="13" /> Открыть URL
               </button>
               <div class="muted mt-4" style="font-size: 11px">
-                ⚠️ Обложка, исполнитель, название и длительность локально недоступны — они в облаке Яндекса.
+                Обложка, исполнитель, название и длительность локально недоступны — они в облаке Яндекса.
               </div>
             </div>
           </template>

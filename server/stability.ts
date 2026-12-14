@@ -29,10 +29,17 @@ export class StabilityMonitor {
   private samples: Sample[] = [];
   private recoveryStartedAt: number | null = null;
   private recoveries: number[] = [];
+  private baseIntervalMs: number;
   private pollIntervalMs: number;
 
-  constructor(private readonly baseIntervalMs = 5_000) {
+  constructor(baseIntervalMs = 5_000) {
+    this.baseIntervalMs = baseIntervalMs;
     this.pollIntervalMs = baseIntervalMs;
+  }
+
+  /** The user changed the poll interval in settings: keep the stability floor applied on top of it. */
+  setBaseIntervalMs(ms: number): void {
+    this.baseIntervalMs = ms;
   }
 
   /** The station answered a probe: the link is up from now on. */

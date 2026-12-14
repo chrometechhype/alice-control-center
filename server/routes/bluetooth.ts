@@ -370,9 +370,11 @@ bluetoothRouter.post(
     if (!parsed.success) throw new AccError('BAD_ADDRESS', 'Некорректный MAC-адрес', 400);
     const address = parsed.data.address.toUpperCase();
     const result = await runBluetoothctl(`disconnect ${address}`, 20_000);
-    // «Failed to disconnect» in the output is the actual failure; only a missing device is safe to
-    // treat as success. Counting «Failed» as harmless reported a disconnect that never happened.
-    if (result.code !== 0 && !/not available|not connected/i.test(result.stdout)) {
+    // «Failed to disconnect» in the output is the actual failure even when bluetoothctl exits 0;
+    // only a missing/already-disconnected device is safe to treat as success.
+    const output = `${result.stdout}\n${result.stderr}`;
+    const alreadyGone = /not available|not connected/i.test(output);
+    if (!alreadyGone && (result.code !== 0 || /Failed/i.test(output))) {
       throw new AccError(
         'BT_DISCONNECT_FAILED',
         explainBtFailure(`${result.stderr} ${result.stdout}`, address),
@@ -403,7 +405,7 @@ bluetoothRouter.post(
     const address = parsed.data.address.toUpperCase();
     await runBluetoothctl(`disconnect ${address}`, 20_000).catch(() => undefined);
     const result = await runBluetoothctl(`remove ${address}`, 15_000);
-    if (result.code !== 0) {
+    if (result.code !== 0 || /Failed/i.test(result.stdout)) {
       throw new AccError(
         'BT_REMOVE_FAILED',
         explainBtFailure(`${result.stderr} ${result.stdout}`, address),
@@ -470,9 +472,12 @@ async function a2dpSourceAddresses(): Promise<string[]> {
 bluetoothRouter.post(
   '/audio-route',
   asyncRoute(async (req, res) => {
-    const parsed = z.object({ on: z.boolean(), music: z.boolean().optional() }).safeParse(req.body);
+    const parsed = z
+      .object({ on: z.boolean(), music: z.boolean().optional(), address: z.string().regex(MAC).optional() })
+      .safeParse(req.body);
     if (!parsed.success) throw new AccError('BAD_REQUEST', 'Нужно указать, куда выводить звук', 400);
     const { on } = parsed.data;
+    const requested = parsed.data.address?.toUpperCase();
     // The music mode belongs to the route: taking the sound back to the column must not leave the
     // station running a config it no longer needs.
     const wantMusic = on ? (parsed.data.music ?? false) : false;
@@ -492,10 +497,14 @@ bluetoothRouter.post(
     }
     const ready = await a2dpSourceAddresses();
     const batch = await readBtBatch();
-    const device =
-      batch.devices.find((entry) => entry.connected && ready.includes(entry.address)) ??
-      batch.devices.find((entry) => ready.includes(entry.address)) ??
-      null;
+    const device = requested
+      ? (batch.devices.find((entry) => entry.address === requested && ready.includes(entry.address)) ?? {
+          address: requested,
+          name: batch.devices.find((entry) => entry.address === requested)?.name ?? requested,
+        })
+      : (batch.devices.find((entry) => entry.connected && ready.includes(entry.address)) ??
+        batch.devices.find((entry) => ready.includes(entry.address)) ??
+        null);
     if (!device) {
       throw new AccError(
         'NO_AUDIO_DEVICE',

@@ -101,28 +101,84 @@ export interface SoundCapabilityDetails {
   directories?: string[];
 }
 
+export interface LedCapabilityDetails {
+  kind?: 'sysfs' | 'framebuffer' | 'none';
+  zones?: LedZone[];
+  defaultTriggers?: string[];
+  currentTrigger?: string;
+  framebuffer?: { device: string; width: number | null; height: number | null } | null;
+}
+
+export interface BluetoothCapabilityDetails {
+  adapter?: string | null;
+  powered?: boolean | null;
+  name?: string | null;
+  alias?: string | null;
+  address?: string | null;
+  tool?: string | null;
+}
+
+export interface LogsCapabilityDetails {
+  files?: string[];
+}
+
+export interface FastfetchCapabilityDetails {
+  path?: string | null;
+}
+
+export interface YamCapabilityDetails {
+  path?: string | null;
+  running?: boolean;
+  port?: number;
+}
+
+export interface AdbCapabilityDetails {
+  network?: boolean;
+}
+
+export interface ThermalCapabilityDetails {
+  zones?: string[];
+  currentTempC?: number | null;
+}
+
+export interface SensorsCapabilityDetails {
+  devices?: string[];
+}
+
+export interface AudioCapabilityDetails {
+  hasAmixer?: boolean;
+  hasSocat?: boolean;
+  hasFfmpegOnDevice?: boolean;
+}
+
+export interface FramebufferCapabilityDetails {
+  width?: number | null;
+  height?: number | null;
+}
+
+export interface YseCapabilityDetails {
+  path?: string | null;
+}
+
+/**
+ * Probe details live under `.details` (see server/probe.ts). Earlier typings put them on the
+ * capability itself, which made consumers read `.details` through `Record<string, unknown>`.
+ */
 export interface Capabilities {
   system: Capability;
   sftp: Capability;
   sounds: Capability & { details?: SoundCapabilityDetails };
-  led: Capability & { kind?: 'sysfs' | 'framebuffer' | 'none'; zones?: LedZone[]; defaultTriggers?: string[] };
-  bluetooth: Capability & {
-    adapter?: string;
-    powered?: boolean | null;
-    name?: string | null;
-    alias?: string | null;
-    address?: string | null;
-    tool?: string;
-  };
-  logs: Capability & { files?: string[] };
-  fastfetch: Capability & { path?: string };
-  yam: Capability & { path?: string; running?: boolean; port?: number };
-  adb: Capability & { network?: boolean };
-  thermal: Capability & { zones?: string[] };
-  sensors: Capability;
-  audio: Capability;
-  framebuffer: Capability;
-  yse: Capability;
+  led: Capability & { details?: LedCapabilityDetails };
+  bluetooth: Capability & { details?: BluetoothCapabilityDetails };
+  logs: Capability & { details?: LogsCapabilityDetails };
+  fastfetch: Capability & { details?: FastfetchCapabilityDetails };
+  yam: Capability & { details?: YamCapabilityDetails };
+  adb: Capability & { details?: AdbCapabilityDetails };
+  thermal: Capability & { details?: ThermalCapabilityDetails };
+  sensors: Capability & { details?: SensorsCapabilityDetails };
+  audio: Capability & { details?: AudioCapabilityDetails };
+  framebuffer: Capability & { details?: FramebufferCapabilityDetails };
+  yse: Capability & { details?: YseCapabilityDetails };
 }
 
 export interface MetricsSample {

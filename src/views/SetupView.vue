@@ -264,10 +264,6 @@ async function testConnection(): Promise<void> {
     error.value = 'Укажите адрес колонки';
     return;
   }
-  if (!form.password && !hasSshKey.value) {
-    error.value = 'Введите пароль SSH или укажите путь к приватному ключу';
-    return;
-  }
   busy.value = true;
   try {
     probe.value = await api.post<ProbePayload>('/connection/test', buildPayload());

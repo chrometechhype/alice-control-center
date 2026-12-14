@@ -248,16 +248,16 @@ automationRouter.post(
     if (!parsed.success) {
       throw new AccError('BAD_SCENARIO', `Сценарий не подходит: ${parsed.error.issues[0]?.message ?? 'проверьте шаги'}`, 400);
     }
-    if (parsed.data.trigger === 'metrics' && !parsed.data.condition && !parsed.data.triggerConfig?.condition) {
-      throw new AccError('CONDITION_REQUIRED', 'Для триггера по метрикам нужно условие', 400);
-    }
-    validateTrigger(parsed.data.trigger, parsed.data.triggerConfig, null);
-    validateSteps(parsed.data.steps);
     const { triggerConfig, condition } = normalizeTrigger(
       parsed.data.trigger,
       parsed.data.triggerConfig,
       parsed.data.condition,
     );
+    if (parsed.data.trigger === 'metrics' && !condition) {
+      throw new AccError('CONDITION_REQUIRED', 'Для триггера по метрикам нужно условие', 400);
+    }
+    validateTrigger(parsed.data.trigger, triggerConfig, null);
+    validateSteps(parsed.data.steps);
     const scenario: AutomationScenario = {
       id: newId('scn'),
       name: parsed.data.name,
@@ -297,16 +297,16 @@ automationRouter.put(
     const index = scenarios.findIndex((scenario) => scenario.id === routeParam(req.params.id));
     if (index < 0) throw new AccError('SCENARIO_NOT_FOUND', 'Сценарий не найден', 404);
     const previous = scenarios[index];
-    if (parsed.data.trigger === 'metrics' && !parsed.data.condition && !parsed.data.triggerConfig?.condition) {
-      throw new AccError('CONDITION_REQUIRED', 'Для триггера по метрикам нужно условие', 400);
-    }
-    validateTrigger(parsed.data.trigger, parsed.data.triggerConfig, previous.id);
-    validateSteps(parsed.data.steps);
     const { triggerConfig, condition } = normalizeTrigger(
       parsed.data.trigger,
       parsed.data.triggerConfig,
       parsed.data.condition,
     );
+    if (parsed.data.trigger === 'metrics' && !condition) {
+      throw new AccError('CONDITION_REQUIRED', 'Для триггера по метрикам нужно условие', 400);
+    }
+    validateTrigger(parsed.data.trigger, triggerConfig, previous.id);
+    validateSteps(parsed.data.steps);
     scenarios[index] = {
       id: previous.id,
       name: parsed.data.name,

@@ -46,7 +46,7 @@ settingsRouter.patch(
     const before = publicSettings();
     updateSettings(patch);
     if (patch.pollIntervalMs && connectionManager.getStatus().state === 'connected') {
-      connectionManager.getMetricsService().setIntervalMs(patch.pollIntervalMs);
+      connectionManager.setPollIntervalMs(patch.pollIntervalMs);
     }
     if (patch.lanAccess !== undefined && patch.lanAccess !== before.lanAccess) {
       eventLog.append({

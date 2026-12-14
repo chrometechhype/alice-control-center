@@ -103,7 +103,7 @@ export function parseWpaNetworks(text: string): WifiConfigNetwork[] {
     /** Stable per file: the panel uses it as a list key. */
     id: `${index}-${block.ssid ?? 'hidden'}`,
     ssid: block.ssid ?? '',
-    psk: blockValue(block.raw, 'psk'),
+    psk: blockValue(block.raw, 'psk') ?? blockValue(block.raw, 'wep_key0'),
     keyMgmt: blockValue(block.raw, 'key_mgmt'),
     priority: Number(blockValue(block.raw, 'priority')) || null,
     hidden: blockValue(block.raw, 'scan_ssid') === '1',
@@ -113,7 +113,7 @@ export function parseWpaNetworks(text: string): WifiConfigNetwork[] {
 
 /** Masked copy for logs and the debug bundle: the password never leaves the panel in plain text. */
 export function maskWpaConfig(text: string): string {
-  return text.replace(/^([ \t]*psk[ \t]*=[ \t]*)(.+)$/gim, (_, prefix: string, value: string) => {
+  return text.replace(/^([ \t]*(?:psk|wep_key\d)[ \t]*=[ \t]*)(.+)$/gim, (_, prefix: string, value: string) => {
     const quoted = /^".*"$/.test(value.trim());
     const secret = quoted ? value.trim().slice(1, -1) : value.trim();
     return `${prefix}"${secret ? '***' : ''}"`;
@@ -144,7 +144,17 @@ export function validateWifiInput(input: WifiConnectInput): void {
   const password = input.password ?? '';
   const open = input.security === 'open';
   if (open && password) throw new AccError('BAD_PASSWORD', 'Для открытой сети пароль не нужен', 400);
-  if (!open) {
+  if (input.security === 'wep') {
+    const isWepHex = /^(?:[0-9a-fA-F]{10}|[0-9a-fA-F]{26})$/.test(password);
+    const isWepAscii = (password.length === 5 || password.length === 13) && /^[\u0020-\u007e]+$/.test(password);
+    if (!isWepHex && !isWepAscii) {
+      throw new AccError(
+        'BAD_PASSWORD',
+        'Ключ WEP — 5 или 13 печатных символов либо 10 или 26 шестнадцатеричных знаков',
+        400,
+      );
+    }
+  } else if (!open) {
     const isHexKey = /^[0-9a-fA-F]{64}$/.test(password);
     const isPassphrase = password.length >= 8 && password.length <= 63 && /^[\u0020-\u007e]+$/.test(password);
     if (!isHexKey && !isPassphrase) {
@@ -162,6 +172,12 @@ function buildBlock(input: WifiConnectInput): string {
   const lines = ['network={', `    ssid=${wpaQuote(input.ssid)}`];
   if (security === 'open') {
     lines.push('    key_mgmt=NONE');
+  } else if (security === 'wep') {
+    const key = input.password ?? '';
+    const hex = /^(?:[0-9a-fA-F]{10}|[0-9a-fA-F]{26})$/.test(key);
+    lines.push('    key_mgmt=NONE');
+    lines.push(`    wep_key0=${hex ? key : wpaQuote(key)}`);
+    lines.push('    wep_tx_keyidx=0');
   } else {
     lines.push(`    psk=${wpaQuote(input.password ?? '')}`);
     lines.push(
@@ -231,11 +247,13 @@ export function parseWpaStatus(text: string): Record<string, string> {
 }
 
 function securityFromFlags(flags: string): WifiSecurity {
+  // WPA2-EAP flags contain both «WPA2» and «EAP»: enterprise must win, or the panel writes a
+  // WPA-PSK block for a network that needs 802.1X.
+  if (/EAP|802\.1X/i.test(flags)) return 'enterprise';
   if (/WPA3|SAE/i.test(flags)) return 'wpa3';
   if (/WPA2/i.test(flags)) return 'wpa2';
   if (/WPA/i.test(flags)) return 'wpa';
   if (/WEP/i.test(flags)) return 'wep';
-  if (/EAP|802\.1X/i.test(flags)) return 'enterprise';
   return 'open';
 }
 

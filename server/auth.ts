@@ -79,16 +79,19 @@ function verifySessionValue(value: string | undefined): boolean {
   if (!value) return false;
   const [payload, signature] = value.split('.');
   if (!payload || !signature) return false;
-  const expected = sign(payload);
-  if (expected.length !== signature.length) return false;
-  if (!crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature))) return false;
+  const expectedBytes = Buffer.from(sign(payload));
+  const actualBytes = Buffer.from(signature);
+  // timingSafeEqual throws on different byte lengths: compare the UTF-8 buffers, not JS string lengths.
+  if (expectedBytes.length !== actualBytes.length) return false;
+  if (!crypto.timingSafeEqual(expectedBytes, actualBytes)) return false;
   return Number(payload) > Date.now();
 }
 
 function safeTokenEquals(candidate: string): boolean {
-  const token = getLanToken();
-  if (candidate.length !== token.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(token));
+  const token = Buffer.from(getLanToken());
+  const actual = Buffer.from(candidate);
+  if (actual.length !== token.length) return false;
+  return crypto.timingSafeEqual(actual, token);
 }
 
 export function requestAuthorized(req: Request): boolean {

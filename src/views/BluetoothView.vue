@@ -184,11 +184,15 @@ async function disconnect(device: BtDevice): Promise<void> {
   }
 }
 
-async function setAudioRoute(on: boolean, music = false): Promise<void> {
+async function setAudioRoute(on: boolean, music = false, address?: string): Promise<void> {
   audioRouteBusy.value = true;
   error.value = '';
   try {
-    const result = await api.post<AudioRoute & { name?: string }>('/bluetooth/audio-route', { on, music });
+    const result = await api.post<AudioRoute & { name?: string }>('/bluetooth/audio-route', {
+      on,
+      music,
+      ...(address ? { address } : {}),
+    });
     await load();
     if (!on) {
       if (result.error) pushToast('error', result.error);
@@ -301,7 +305,7 @@ onMounted(() => {
           Обновить
         </button>
         <button
-          v-if="controller?.powered !== null"
+          v-if="controller && controller.powered !== null"
           class="btn btn--soft"
           :disabled="!available"
           @click="powerTarget = !controller?.powered"
@@ -461,7 +465,7 @@ onMounted(() => {
                   class="btn btn--ghost btn--icon btn--sm"
                   title="Вывести звук станции в это устройство"
                   :disabled="audioRouteBusy"
-                  @click="setAudioRoute(true)"
+                  @click="setAudioRoute(true, false, device.address)"
                 >
                   <LoaderCircle v-if="audioRouteBusy" :size="14" class="spin" />
                   <Headphones v-else :size="14" />

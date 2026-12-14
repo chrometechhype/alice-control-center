@@ -549,7 +549,7 @@ export function soundCategory(relativePath: string): string {
 }
 
 export function isSoundFile(name: string): boolean {
-  return ['.opus', '.ogg', '.mp3', '.wav', '.flac', '.m4a'].includes(
+  return ['.opus', '.ogg', '.mp3', '.wav', '.flac', '.m4a', '.aac'].includes(
     path.posix.extname(name).toLowerCase(),
   );
 }

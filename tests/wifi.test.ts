@@ -74,6 +74,14 @@ describe('editing the config', () => {
     expect(block).not.toContain('psk=');
   });
 
+  it('writes a WEP network with wep_key0 instead of a WPA psk', () => {
+    const next = upsertWpaNetwork(CONFIG, { ssid: 'Old', password: 'abcde', security: 'wep' });
+    const block = next.slice(next.lastIndexOf('network={'));
+    expect(block).toContain('key_mgmt=NONE');
+    expect(block).toContain('wep_key0="abcde"');
+    expect(block).not.toContain('psk=');
+  });
+
   it('removes only the named network', () => {
     const next = removeWpaNetwork(CONFIG, 'Дом');
     expect(next).not.toContain('Дом');
@@ -96,6 +104,14 @@ describe('password validation', () => {
   it('rejects a short password and a password for an open network', () => {
     expect(() => validateWifiInput({ ssid: 'Home', password: 'short' })).toThrow();
     expect(() => validateWifiInput({ ssid: 'Cafe', password: 'password1', security: 'open' })).toThrow();
+  });
+
+  it('accepts WEP keys of 5/13 characters or 10/26 hex digits and rejects other lengths', () => {
+    expect(() => validateWifiInput({ ssid: 'Old', password: 'abcde', security: 'wep' })).not.toThrow();
+    expect(() => validateWifiInput({ ssid: 'Old', password: 'abcdefghijklm', security: 'wep' })).not.toThrow();
+    expect(() => validateWifiInput({ ssid: 'Old', password: '0123456789', security: 'wep' })).not.toThrow();
+    expect(() => validateWifiInput({ ssid: 'Old', password: '12345', security: 'wep' })).not.toThrow();
+    expect(() => validateWifiInput({ ssid: 'Old', password: 'wronglength', security: 'wep' })).toThrow();
   });
 
   it('rejects an empty or over-long SSID', () => {
@@ -127,6 +143,17 @@ describe('wpa_cli output', () => {
     expect(networks[0]).toMatchObject({ ssid: 'Home', signal: -40, security: 'wpa2' });
     expect(networks.find((item) => item.ssid === 'Office')?.security).toBe('wpa3');
     expect(networks.find((item) => item.ssid === 'Cafe')?.security).toBe('open');
+  });
+
+  it('classifies WPA2-EAP as enterprise and WEP as wep', () => {
+    const text = [
+      'bssid / frequency / signal level / flags / ssid',
+      'aa:bb:cc:dd:ee:05\t2412\t-50\t[WPA2-EAP-CCMP][ESS]\tCorp',
+      'aa:bb:cc:dd:ee:06\t2412\t-60\t[WEP][ESS]\tLegacy',
+    ].join('\n');
+    const networks = parseScanResults(text);
+    expect(networks.find((item) => item.ssid === 'Corp')?.security).toBe('enterprise');
+    expect(networks.find((item) => item.ssid === 'Legacy')?.security).toBe('wep');
   });
 
   it('reads the connected SSID and its password from one station round-trip', () => {

@@ -2,7 +2,7 @@ import { ACTION_READY_WAIT_MS, connectionManager } from './connection.ts';
 import { AccError } from './errors.ts';
 import { eventLog } from './events.ts';
 import { getNowPlaying } from './nowPlaying.ts';
-import type { AlicePlayerStatus, NowPlayingStatus } from '../shared/types.ts';
+import type { AlicePlayerStatus, AliceTrackLogInfo, NowPlayingStatus } from '../shared/types.ts';
 
 /**
  * The station ships `q cli`, a small console over the same local aliced socket that Alice's voice
@@ -20,7 +20,7 @@ const MIN_GAP_MS = 2500;
 export type AlicePlayerAction = 'play_pause' | 'pause' | 'next' | 'prev';
 
 const PLAYER_COMMANDS: Record<AlicePlayerAction, { text: string; label: string }> = {
-  play_pause: { text: 'продолжи', label: 'Продолжить' },
+  play_pause: { text: 'пауза', label: 'Пауза' },
   pause: { text: 'пауза', label: 'Пауза' },
   next: { text: 'следующий трек', label: 'Следующий трек' },
   prev: { text: 'предыдущий трек', label: 'Предыдущий трек' },
@@ -30,6 +30,25 @@ let queue: Promise<unknown> = Promise.resolve();
 let lastRunAt = 0;
 let lastAction: string | null = null;
 let lastActionAt: number | null = null;
+/** Best-effort local toggle for the combined play/pause button: the station does not report pause state. */
+let playerPaused = false;
+
+/** Resolve the text sent to Alice for a player action and the pause state after it. */
+export function playerCommandFor(
+  action: AlicePlayerAction,
+  paused: boolean,
+): { text: string; label: string; paused: boolean } {
+  if (action === 'play_pause') {
+    if (paused) return { text: 'продолжи', label: 'Продолжить', paused: false };
+    return { text: 'пауза', label: 'Пауза', paused: true };
+  }
+  if (action === 'pause') return { text: 'пауза', label: 'Пауза', paused: true };
+  if (action === 'next' || action === 'prev') {
+    const entry = PLAYER_COMMANDS[action];
+    return { text: entry.text, label: entry.label, paused: false };
+  }
+  throw new AccError('BAD_PLAYER_ACTION', 'Неизвестная команда плеера', 400);
+}
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -49,12 +68,12 @@ function normalizeCommand(text: string): string {
   return cleaned.slice(0, MAX_TEXT);
 }
 
-function scriptFor(line: string, holdSeconds: number): string {
-  // Use printf with explicit UTF-8 locale; escape backslashes and special chars for shell
-  const escaped = line
-    .replace(/\\/g, '\\\\')
-    .replace(/'/g, "'\\''");
-  return `( export LANG=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8; printf 'q %s\\n' '${escaped}'; sleep ${holdSeconds}; printf 'x\\n' ) | ${CLI}`;
+/**
+ * Build the shell pipeline that feeds one already-formatted CLI line (e.g. `q пауза`) to `q cli`
+ * and then closes it with `x`. The line is quoted once, as-is: callers pass the whole CLI command.
+ */
+export function buildCliScript(line: string, holdSeconds: number): string {
+  return `( printf '%s\\n' ${shellQuote(line)}; sleep ${holdSeconds}; printf 'x\\n' ) | ${CLI}`;
 }
 
 function enqueue<T>(task: () => Promise<T>): Promise<T> {
@@ -69,7 +88,7 @@ async function runCli(line: string, holdSeconds = 2): Promise<void> {
     if (gap < MIN_GAP_MS) await delay(MIN_GAP_MS - gap);
     lastRunAt = Date.now();
     const adapter = await connectionManager.awaitReady(ACTION_READY_WAIT_MS, { verifyShell: true });
-    const result = await adapter.exec(scriptFor(line, holdSeconds), {
+    const result = await adapter.exec(buildCliScript(line, holdSeconds), {
       timeoutMs: 30_000,
       maxBytes: 300_000,
     });
@@ -109,9 +128,10 @@ export async function sendAliceCommand(text: string): Promise<{ sent: true; text
 export async function sendPlayerAction(
   action: AlicePlayerAction,
 ): Promise<{ sent: true; action: AlicePlayerAction }> {
-  const entry = PLAYER_COMMANDS[action];
-  if (!entry) throw new AccError('BAD_PLAYER_ACTION', 'Неизвестная команда плеера', 400);
+  const entry = playerCommandFor(action, playerPaused);
   await runCli(`q ${entry.text}`);
+  // Commit the toggle only after the station accepted the command.
+  playerPaused = entry.paused;
   lastAction = entry.label;
   lastActionAt = Date.now();
   eventLog.append({
@@ -124,41 +144,82 @@ export async function sendPlayerAction(
   return { sent: true, action };
 }
 
-/** Parse maind.log (and .1) for the latest track_start event (local track info). */
-export async function getCurrentTrackFromLogs(): Promise<{
-  trackId: string;
-  url: string;
-  bitrate: number;
-  codec: string;
-  quality: string;
-  startedAt: number;
-} | null> {
-  const adapter = await connectionManager.awaitReady(ACTION_READY_WAIT_MS, { verifyShell: true });
-  // Check both maind.log and maind.log.1 (rotated) - combined search
-  const result = await adapter.exec(
-    `grep -a 'event=track_start' /data/quasar/daemons_logs/maind.log /data/quasar/daemons_logs/maind.log.1 2>/dev/null | tail -1`,
-    { timeoutMs: 10_000, maxBytes: 10_000 }
-  );
-  const line = result.stdout.trim();
-  if (!line) return null;
+/** Return the balanced JSON object starting at `open`, or null when the braces do not close. */
+function extractJsonObject(text: string, open: number): string | null {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = open; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === '{') depth += 1;
+    else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(open, index + 1);
+    }
+  }
+  return null;
+}
 
-  // Extract JSON payload from log line: ... event=track_start, payload={...}
-  const match = line.match(/event=track_start,\s*payload=(\{.+\})$/);
+/** Timestamp at the start of a station log line (local wall-clock), if present. */
+function parseLogTimestamp(line: string): number | null {
+  const match = line.match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?/);
   if (!match) return null;
+  const value = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+    Number(match[4]),
+    Number(match[5]),
+    Number(match[6]),
+  );
+  return Number.isNaN(value.getTime()) ? null : value.getTime();
+}
 
+/** Parse one `event=track_start` log line with a JSON `payload={...}`. */
+export function parseTrackLogLine(line: string): AliceTrackLogInfo | null {
+  const eventAt = line.indexOf('event=track_start');
+  if (eventAt < 0) return null;
+  const payloadAt = line.indexOf('payload=', eventAt);
+  if (payloadAt < 0) return null;
+  const open = line.indexOf('{', payloadAt);
+  if (open < 0) return null;
+  const json = extractJsonObject(line, open);
+  if (!json) return null;
   try {
-    const payload = JSON.parse(match[1]);
+    const payload = JSON.parse(json) as Record<string, unknown>;
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+    const bitrate = Number(payload.bitrate ?? 0);
     return {
-      trackId: payload.id ?? '',
-      url: payload.url ?? '',
-      bitrate: payload.bitrate ?? 0,
-      codec: payload.codec ?? '',
-      quality: payload.quality ?? '',
-      startedAt: Date.now(), // approximate; log timestamp parsing would need more work
+      trackId: payload.id === undefined || payload.id === null ? '' : String(payload.id),
+      url: payload.url === undefined || payload.url === null ? '' : String(payload.url),
+      bitrate: Number.isFinite(bitrate) ? bitrate : 0,
+      codec: payload.codec === undefined || payload.codec === null ? '' : String(payload.codec),
+      quality: payload.quality === undefined || payload.quality === null ? '' : String(payload.quality),
+      startedAt: parseLogTimestamp(line) ?? Date.now(),
     };
   } catch {
     return null;
   }
+}
+
+/** Parse maind.log (and rotated .1) for the latest track_start event (local track info). */
+export async function getCurrentTrackFromLogs(): Promise<AliceTrackLogInfo | null> {
+  const adapter = await connectionManager.awaitReady(ACTION_READY_WAIT_MS, { verifyShell: true });
+  // Rotated file first, live file last: `tail -1` must return the newest line of the live log.
+  const result = await adapter.exec(
+    `grep -a 'event=track_start' /data/quasar/daemons_logs/maind.log.1 /data/quasar/daemons_logs/maind.log 2>/dev/null | tail -1`,
+    { timeoutMs: 10_000, maxBytes: 32_000 },
+  );
+  const line = result.stdout.trim();
+  if (!line) return null;
+  return parseTrackLogLine(line);
 }
 
 export function getAlicePlayerStatus(): AlicePlayerStatus {

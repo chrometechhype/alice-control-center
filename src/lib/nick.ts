@@ -7,8 +7,16 @@ import { ref } from 'vue';
  */
 const KEY = 'acc-nick-v1';
 
-const stored = typeof localStorage !== 'undefined' ? localStorage.getItem(KEY) ?? '' : '';
-const trimmed = stored.trim();
+function readStoredNick(): string {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(KEY) ?? '' : '';
+  } catch {
+    // Доступ к localStorage может быть запрещён политикой браузера — панель должна открыться без ника.
+    return '';
+  }
+}
+
+const trimmed = readStoredNick().trim();
 
 export const nick = ref<string>(trimmed.length >= 2 && trimmed.length <= 24 ? trimmed : '');
 

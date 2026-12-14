@@ -171,7 +171,7 @@ export class ConnectionManager extends EventEmitter {
         !this.connectPromise
       ) {        const dying = this.adapter;
         if (!dying) return;
-        void this.teardownAdapter().then(() => this.handleUnexpectedClose('метрики не приходят', dying));
+        void this.teardownAdapter(dying).then(() => this.handleUnexpectedClose('метрики не приходят', dying));
       }
     });
   }
@@ -264,7 +264,7 @@ export class ConnectionManager extends EventEmitter {
           .catch(() => false);
         if (alive) return adapter;
         const dying = adapter;
-        await this.teardownAdapter();
+        await this.teardownAdapter(dying);
         this.handleUnexpectedClose('оболочка станции не отвечает', dying);
         continue;
       }
@@ -319,8 +319,8 @@ export class ConnectionManager extends EventEmitter {
           result: 'error',
           message: `Станция оборвала ответ панели (${safeErrorMessage(error)}). Переподключаемся и читаем заново.`,
         });
-        await this.teardownAdapter();
-        this.handleUnexpectedClose('станция оборвала ответ');
+        await this.teardownAdapter(adapter);
+        this.handleUnexpectedClose('станция оборвала ответ', adapter);
       }
     }
   }
@@ -339,6 +339,12 @@ export class ConnectionManager extends EventEmitter {
 
   getLastProbe(): ProbeResult | null {
     return this.lastProbe;
+  }
+
+  /** Applies a new poll interval from settings without letting the next stability tick undo it. */
+  setPollIntervalMs(ms: number): void {
+    this.stability.setBaseIntervalMs(ms);
+    this.metrics.setIntervalMs(ms);
   }
 
   getMetricsService(): MetricsService {
@@ -1017,10 +1023,12 @@ export class ConnectionManager extends EventEmitter {
     });
   }
 
-  private async teardownAdapter(): Promise<void> {
-    if (!this.adapter) return;
-    const adapter = this.adapter;
-    this.adapter = null;
+  private async teardownAdapter(expected?: StationAdapter): Promise<void> {
+    const adapter = expected ?? this.adapter;
+    if (!adapter) return;
+    // Only clear the slot if it still points at the adapter being retired: a standby promoted
+    // during teardown must survive.
+    if (this.adapter === adapter) this.adapter = null;
     await adapter.disconnect().catch(() => undefined);
   }
 }
