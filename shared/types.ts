@@ -473,6 +473,15 @@ export interface AuthStatus {
   lanEnabled: boolean;
 }
 
+/** Local-only Alice player state: controls go through `q cli`, no cloud account is involved. */
+export interface AlicePlayerStatus {
+  connected: boolean;
+  nowPlaying: NowPlayingStatus | null;
+  lastAction: string | null;
+  lastActionAt: number | null;
+  localOnly: boolean;
+}
+
 export const AUTOMATION_METRICS = ['cpuPct', 'memPct', 'tempC', 'dataFreePct', 'load1', 'wifiRssi'] as const;
 export type AutomationMetric = (typeof AUTOMATION_METRICS)[number];
 
@@ -502,6 +511,11 @@ export type ScenarioTriggerType = (typeof SCENARIO_TRIGGERS)[number];
 export interface ScenarioTriggerConfig {
   /** `metrics`: which reading to compare and against what. */
   condition?: AutomationCondition;
+  /**
+   * `metrics`: keep firing while the condition holds instead of only on the way in.
+   * Defaults to false — «стало больше 80» is a transition, not «пока держится 80».
+   */
+  repeatWhileTrue?: boolean;
   /** `schedule`: local time `HH:MM` and ISO weekdays (1 = Monday … 7 = Sunday). */
   time?: string;
   weekdays?: number[];

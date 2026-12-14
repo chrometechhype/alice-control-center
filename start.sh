@@ -18,4 +18,5 @@ if [ ! -d dist ]; then
 fi
 
 echo "Starting Alice Control Center on http://127.0.0.1:8722"
+export ACC_OWNER=1
 exec npm start

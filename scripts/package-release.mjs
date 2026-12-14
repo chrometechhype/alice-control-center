@@ -79,7 +79,13 @@ const allowedAddresses = new Set([
 ]);
 const ipv4 =
   /(?<![\d.])(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2[0-9]|3[01])\.\d{1,3}\.\d{1,3})(?![\d.])/g;
-const forbidden = [/"password"\s*:\s*"1"/];
+const forbidden = [
+  /"password"\s*:\s*"[^"]+"/i,
+  /\bsk-or-v1-[A-Za-z0-9]{16,}\b/,
+  /\bsk-[A-Za-z0-9]{32,}\b/,
+  /\bghp_[A-Za-z0-9]{20,}\b/,
+  /\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*/i,
+];
 const scanExtensions = new Set([
   '.md',
   '.txt',

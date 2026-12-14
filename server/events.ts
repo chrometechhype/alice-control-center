@@ -5,6 +5,9 @@ import { eventsFile } from './config.ts';
 import { newId } from './util.ts';
 
 const MAX_ITEMS = 2000;
+/** The journal grows with every action; keep the live file small and one archive beside it. */
+const MAX_BYTES = 5 * 1024 * 1024;
+const ARCHIVE = `${eventsFile}.1`;
 
 function scrub(value: unknown, depth = 0): unknown {
   if (depth > 4 || value == null) return value;
@@ -25,10 +28,12 @@ function scrub(value: unknown, depth = 0): unknown {
 
 class EventLog extends EventEmitter {
   private items: AccEvent[] = [];
+  private written = 0;
 
   init(): void {
     try {
       const raw = fs.readFileSync(eventsFile, 'utf8');
+      this.written = Buffer.byteLength(raw);
       const lines = raw.split('\n').filter(Boolean).slice(-MAX_ITEMS);
       for (const line of lines) {
         try {
@@ -39,7 +44,19 @@ class EventLog extends EventEmitter {
       }
     } catch {
       this.items = [];
+      this.written = 0;
     }
+  }
+
+  /** Keep one previous journal: rename the live file and start a fresh one. */
+  private rotate(): void {
+    try {
+      fs.rmSync(ARCHIVE, { force: true });
+      fs.renameSync(eventsFile, ARCHIVE);
+    } catch {
+      // Нет файла или нет прав — новый журнал всё равно начнётся с чистого листа.
+    }
+    this.written = 0;
   }
 
   append(input: {
@@ -63,7 +80,10 @@ class EventLog extends EventEmitter {
     };
     this.items.push(event);
     if (this.items.length > MAX_ITEMS) this.items.splice(0, this.items.length - MAX_ITEMS);
-    fs.appendFile(eventsFile, `${JSON.stringify(event)}\n`, () => {});
+    const line = `${JSON.stringify(event)}\n`;
+    this.written += Buffer.byteLength(line);
+    if (this.written > MAX_BYTES) this.rotate();
+    fs.appendFile(eventsFile, line, () => {});
     this.emit('event', event);
     return event;
   }

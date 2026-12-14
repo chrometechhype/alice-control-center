@@ -8,7 +8,7 @@ import {
   type ScenarioTriggerConfig,
   type ScenarioTriggerType,
 } from '../../shared/types.ts';
-import { loadScenarios, runScenario, saveScenarios } from '../automation.ts';
+import { forgetScenarioRuntime, loadScenarios, runScenario, saveScenarios } from '../automation.ts';
 import { AccError } from '../errors.ts';
 import { eventLog } from '../events.ts';
 import { asyncRoute, sendOk } from '../http.ts';
@@ -27,6 +27,7 @@ const conditionSchema = z.object({
 const triggerConfigSchema = z
   .object({
     condition: conditionSchema.optional(),
+    repeatWhileTrue: z.boolean().optional(),
     time: z
       .string()
       .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Время должно быть в формате ЧЧ:ММ')
@@ -319,6 +320,7 @@ automationRouter.put(
       lastResult: previous.lastResult,
     };
     saveScenarios(scenarios);
+    forgetScenarioRuntime(previous.id);
     sendOk(res, scenarios[index]);
   }),
 );
@@ -326,13 +328,29 @@ automationRouter.put(
 automationRouter.delete(
   '/:id',
   asyncRoute(async (req, res) => {
+    const id = routeParam(req.params.id);
     const scenarios = loadScenarios();
-    const next = scenarios.filter((scenario) => scenario.id !== routeParam(req.params.id));
+    let detached = 0;
+    const next = scenarios
+      .filter((scenario) => scenario.id !== id)
+      .map((scenario) => {
+        if (scenario.trigger !== 'scenario.done' || scenario.triggerConfig?.scenarioId !== id) return scenario;
+        // A chain whose predecessor is gone would fail validation on the next edit. Turn it into
+        // a disabled manual scenario instead of leaving a dangling pointer behind.
+        detached += 1;
+        return {
+          ...scenario,
+          enabled: false,
+          trigger: 'manual' as const,
+          triggerConfig: undefined,
+        };
+      });
     if (next.length === scenarios.length) {
       throw new AccError('SCENARIO_NOT_FOUND', 'Сценарий не найден', 404);
     }
     saveScenarios(next);
-    sendOk(res, { deleted: routeParam(req.params.id) });
+    forgetScenarioRuntime(id);
+    sendOk(res, { deleted: id, detached });
   }),
 );
 

@@ -49,6 +49,7 @@ function Start-AccBackend {
   $logDir = Join-Path $root 'data\logs'
   New-Item -ItemType Directory -Force -Path $logDir | Out-Null
   $env:ACC_PORT = [string]$script:AccPort
+  $env:ACC_OWNER = '1'
   Start-Process -FilePath $node.Source `
     -ArgumentList @($tsx, 'server/index.ts') `
     -WorkingDirectory $root `

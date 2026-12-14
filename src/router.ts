@@ -65,6 +65,12 @@ export const router = createRouter({
       meta: { title: 'Automation Studio', subtitle: 'Сценарии только по реальным событиям' },
     },
     {
+      path: '/alice',
+      name: 'alice',
+      component: () => import('./views/AliceView.vue'),
+      meta: { title: 'Алиса', subtitle: 'Локальные команды и плеер станции' },
+    },
+    {
       path: '/events',
       name: 'events',
       component: () => import('./views/EventsView.vue'),

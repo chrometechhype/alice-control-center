@@ -446,7 +446,13 @@ function handleMetricsSample(sample: MetricsSample): void {
   for (const scenario of loadScenarios()) {
     if (!scenario.enabled) continue;
     if (scenario.trigger === 'metrics') {
-      if (conditionMatches(scenarioCondition(scenario), sample)) fire(scenario.id);
+      const matches = conditionMatches(scenarioCondition(scenario), sample);
+      const held = metricLatch.get(scenario.id) ?? false;
+      metricLatch.set(scenario.id, matches);
+      // Thresholds behave like «стало больше 80», not «пока держится 80»: a metric that stays
+      // above the line must not re-run the scenario every cooldown unless the user asked for it.
+      if (!matches || (held && !scenario.triggerConfig?.repeatWhileTrue)) continue;
+      fire(scenario.id);
     } else if (scenario.trigger === 'station.reboot' && reboot) {
       fire(scenario.id);
     }
@@ -455,6 +461,15 @@ function handleMetricsSample(sample: MetricsSample): void {
 
 const scheduleKeys = new Map<string, string>();
 const intervalDue = new Map<string, { due: number; minutes: number }>();
+const metricLatch = new Map<string, boolean>();
+
+/** Edited or deleted scenarios must not keep a stale threshold latch or a pending timer. */
+export function forgetScenarioRuntime(scenarioId: string): void {
+  metricLatch.delete(scenarioId);
+  scheduleKeys.delete(scenarioId);
+  intervalDue.delete(scenarioId);
+  pendingAppStart.delete(scenarioId);
+}
 
 function handleClock(now: Date): void {
   for (const scenario of loadScenarios()) {

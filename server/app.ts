@@ -23,6 +23,7 @@ import { ledRouter } from './routes/led.ts';
 import { bluetoothRouter } from './routes/bluetooth.ts';
 import { wifiRouter } from './routes/wifi.ts';
 import { audioRouter } from './routes/audio.ts';
+import { aliceRouter } from './routes/alice.ts';
 import { pluginsRouter } from './routes/plugins.ts';
 import { automationRouter } from './routes/automation.ts';
 import { aiRouter } from './routes/ai.ts';
@@ -110,6 +111,7 @@ export function createApp(): AppBundle {
   app.use('/api/bluetooth', bluetoothRouter);
   app.use('/api/wifi', wifiRouter);
   app.use('/api/audio', audioRouter);
+  app.use('/api/alice', aliceRouter);
   app.use('/api/plugins', pluginsRouter);
   app.use('/api/automation', automationRouter);
   app.use('/api/ai', aiRouter);

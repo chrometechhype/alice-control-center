@@ -59,8 +59,8 @@ interface StepDraft {
   colors: string;
   fps: number;
   seconds: number;
-  /** 1-based number of an earlier step to start in the same tick. */
-  parallelWith: number | null;
+  /** Start in the same tick as the step above instead of after it. */
+  together: boolean;
 }
 
 const MAX_STEPS = 32;
@@ -86,6 +86,7 @@ interface FormState {
   bluetoothMatch: string;
   chainId: string;
   chainSuccessOnly: boolean;
+  repeatWhileTrue: boolean;
 }
 
 const WEEKDAYS: Array<{ value: number; label: string }> = [
@@ -119,14 +120,14 @@ const BLUETOOTH_EVENTS: Array<{ value: NonNullable<ScenarioTriggerConfig['blueto
 ];
 
 const EFFECTS: Array<{ value: SceneEffect; label: string }> = [
-  { value: 'pulse', label: 'мигает целиком' },
-  { value: 'breathe', label: 'дышит двумя цветами' },
-  { value: 'sweep', label: 'бежит по кругу' },
-  { value: 'chase', label: 'одна точка бежит' },
-  { value: 'sparkle', label: 'искрит' },
-  { value: 'ripple', label: 'волны' },
-  { value: 'gradient', label: 'градиент стоит' },
-  { value: 'solid', label: 'горит ровно' },
+  { value: 'solid', label: 'Ровный свет' },
+  { value: 'gradient', label: 'Градиент' },
+  { value: 'pulse', label: 'Пульс' },
+  { value: 'breathe', label: 'Дыхание' },
+  { value: 'sweep', label: 'Бегущая волна' },
+  { value: 'chase', label: 'Бегущая точка' },
+  { value: 'sparkle', label: 'Вспышки' },
+  { value: 'ripple', label: 'Волны' },
 ];
 
 const STEP_KINDS: Array<{ value: ScenarioStepKind; label: string }> = [
@@ -183,6 +184,7 @@ const form = reactive<FormState>({
   bluetoothMatch: '',
   chainId: '',
   chainSuccessOnly: false,
+  repeatWhileTrue: false,
 });
 
 const enabledCount = computed(() => scenarios.value.filter((scenario) => scenario.enabled).length);
@@ -198,20 +200,55 @@ const triggerLabels = computed<Record<string, string>>(() => {
   return result;
 });
 
-/** The dropdown is long, so the options are grouped: Панель, Станция, Показатели, Сеть, Время… */
-const triggerGroups = computed(() => {
-  const groups = new Map<string, TriggerInfo[]>();
-  for (const item of triggers.value) {
-    const list = groups.get(item.group);
-    if (list) list.push(item);
-    else groups.set(item.group, [item]);
-  }
-  return [...groups.entries()].map(([group, items]) => ({ group, items }));
+type TriggerKind = 'manual' | 'schedule' | 'interval' | 'event' | 'metric';
+
+const TRIGGER_KIND_OPTIONS: Array<{ value: TriggerKind; label: string; hint: string }> = [
+  { value: 'manual', label: 'Вручную', hint: 'Только кнопка «Запустить» — ничего не срабатывает само.' },
+  { value: 'schedule', label: 'По расписанию', hint: 'Определённое время и дни недели по часам панели.' },
+  { value: 'interval', label: 'По таймеру', hint: 'Повторяется каждые N минут, пока панель запущена.' },
+  { value: 'event', label: 'По событию станции', hint: 'Станция подключилась, перезагрузилась, сменила сеть — или цепочка из другого сценария.' },
+  { value: 'metric', label: 'По показателю', hint: 'Порог CPU, памяти, температуры, места или громкости.' },
+];
+
+const EVENT_TRIGGERS: ScenarioTriggerType[] = [
+  'app.start',
+  'update.available',
+  'device.connect',
+  'device.disconnect',
+  'station.reboot',
+  'wifi',
+  'bluetooth',
+  'scenario.done',
+];
+const METRIC_TRIGGERS: ScenarioTriggerType[] = ['metrics', 'volume'];
+
+function triggerKindOf(trigger: ScenarioTriggerType): TriggerKind {
+  if (trigger === 'manual' || trigger === 'schedule' || trigger === 'interval') return trigger;
+  return METRIC_TRIGGERS.includes(trigger) ? 'metric' : 'event';
+}
+
+function scenarioNeedsCooldown(scenario: AutomationScenario): boolean {
+  return triggerKindOf(scenario.trigger) !== 'manual' && triggerKindOf(scenario.trigger) !== 'schedule' && triggerKindOf(scenario.trigger) !== 'interval';
+}
+
+const triggerKind = computed<TriggerKind>({
+  get: () => triggerKindOf(form.trigger),
+  set: (kind) => {
+    if (kind === 'event') form.trigger = 'device.connect';
+    else if (kind === 'metric') form.trigger = 'metrics';
+    else form.trigger = kind;
+  },
 });
 
-const activeTriggerHint = computed(
-  () => triggers.value.find((item) => item.value === form.trigger)?.hint ?? '',
-);
+const eventTriggers = computed(() => triggers.value.filter((item) => EVENT_TRIGGERS.includes(item.value)));
+const metricTriggers = computed(() => triggers.value.filter((item) => METRIC_TRIGGERS.includes(item.value)));
+/** A personal trigger cannot fire twice in a row; only events and thresholds need a cooldown. */
+const showCooldown = computed(() => triggerKind.value === 'event' || triggerKind.value === 'metric');
+
+const activeTriggerHint = computed(() => {
+  const item = triggers.value.find((entry) => entry.value === form.trigger);
+  return item?.hint ?? TRIGGER_KIND_OPTIONS.find((entry) => entry.value === triggerKind.value)?.hint ?? '';
+});
 
 /** A scenario can only chain to a scenario that already exists and is not itself. */
 const chainOptions = computed(() =>
@@ -232,11 +269,12 @@ function emptyStep(kind: ScenarioStepKind): StepDraft {
     colors: '#ff2d2d',
     fps: 16,
     seconds: kind === 'pause' ? 1 : 4,
-    parallelWith: null,
+    together: false,
   };
 }
 
-function stepToDraft(step: ScenarioStep): StepDraft {
+function stepToDraft(step: ScenarioStep, index = 0): StepDraft {
+  const together = step.parallelWith != null && index > 0;
   switch (step.kind) {
     case 'led':
       return {
@@ -245,27 +283,26 @@ function stepToDraft(step: ScenarioStep): StepDraft {
         colors: step.colors.join(' '),
         fps: step.fps,
         seconds: step.seconds,
-        parallelWith: step.parallelWith ?? null,
+        together,
       };
     case 'say':
-      return { ...emptyStep('say'), text: step.text, parallelWith: step.parallelWith ?? null };
+      return { ...emptyStep('say'), text: step.text, together };
     case 'sound':
-      return { ...emptyStep('sound'), path: step.path, parallelWith: step.parallelWith ?? null };
+      return { ...emptyStep('sound'), path: step.path, together };
     case 'pause':
-      return { ...emptyStep('pause'), seconds: step.seconds, parallelWith: step.parallelWith ?? null };
+      return { ...emptyStep('pause'), seconds: step.seconds, together };
     case 'notify':
-      return { ...emptyStep('notify'), text: step.text, parallelWith: step.parallelWith ?? null };
+      return { ...emptyStep('notify'), text: step.text, together };
     default:
-      return { ...emptyStep('diagnostic'), parallelWith: step.parallelWith ?? null };
+      return { ...emptyStep('diagnostic'), together };
   }
 }
 
 function draftToStep(draft: StepDraft, index?: number): ScenarioStep {
   const step = stepBody(draft);
-  // A step may only start together with an earlier step; the number is 1-based in the UI.
-  const link = draft.parallelWith;
-  if (index == null || link == null || link < 1 || link > index) return step;
-  return { ...step, parallelWith: link };
+  // Only the step directly above can share its tick; the first step has nothing to join.
+  if (index == null || index < 1 || !draft.together) return step;
+  return { ...step, parallelWith: index };
 }
 
 function stepBody(draft: StepDraft): ScenarioStep {
@@ -309,14 +346,14 @@ function stepText(step: ScenarioStep): string {
 }
 
 function stepSummary(draft: StepDraft): string {
-  const link = draft.parallelWith ? `⇉ одновременно с шагом ${draft.parallelWith} · ` : '';
+  const link = draft.together ? '⇉ вместе с предыдущим · ' : '';
   return `${link}${stepText(draftToStep(draft))}`;
 }
 
 function scenarioSummary(scenario: AutomationScenario): string {
   return (
     scenario.steps
-      .map((step) => `${stepText(step)}${step.parallelWith ? ` ⇉ с шагом ${step.parallelWith}` : ''}`)
+      .map((step) => `${stepText(step)}${step.parallelWith ? ' ⇉ вместе' : ''}`)
       .join(' → ') || 'нет шагов'
   );
 }
@@ -347,8 +384,10 @@ function weekdaysText(days: number[] | undefined): string {
 function triggerDetail(scenario: AutomationScenario): string {
   const config = scenario.triggerConfig;
   switch (scenario.trigger) {
-    case 'metrics':
-      return conditionText(config?.condition ?? scenario.condition);
+    case 'metrics': {
+      const base = conditionText(config?.condition ?? scenario.condition);
+      return config?.repeatWhileTrue ? `${base} · повторять` : `${base} · один раз при переходе`;
+    }
     case 'schedule':
       return `${config?.time ?? '—'} · ${weekdaysText(config?.weekdays)}`;
     case 'interval':
@@ -435,6 +474,7 @@ function resetForm(): void {
     bluetoothMatch: '',
     chainId: '',
     chainSuccessOnly: false,
+    repeatWhileTrue: false,
   } satisfies FormState);
   formError.value = '';
 }
@@ -469,6 +509,7 @@ function openEdit(scenario: AutomationScenario): void {
     bluetoothMatch: config.bluetooth?.match ?? '',
     chainId: config.scenarioId ?? '',
     chainSuccessOnly: config.onSuccessOnly ?? false,
+    repeatWhileTrue: config.repeatWhileTrue ?? false,
   } satisfies FormState);
   if (scenario.steps.some((step) => step.kind === 'sound')) void ensureSounds();
   formError.value = '';
@@ -483,27 +524,23 @@ function addStep(kind: ScenarioStepKind): void {
   const step = emptyStep(kind);
   const previous = form.steps[form.steps.length - 1];
   // A ring show and the sound that belongs to it are one signal: the sound used to wait out the
-  // whole show. New audio steps start together with a preceding LED step — the row shows the link
-  // and it can be cleared to «—» when the sound really must come after.
+  // whole show. Audio steps start together with a preceding LED step — the row shows the link and
+  // it can be cleared when the sound really must come after.
   if (previous?.kind === 'led' && (kind === 'sound' || kind === 'say')) {
-    step.parallelWith = form.steps.length;
+    step.together = true;
   }
   form.steps.push(step);
   if (kind === 'sound') void ensureSounds();
 }
 
-/** After removing or reordering, a link must still point at an earlier step that exists. */
-function fixParallelLinks(): void {
-  form.steps.forEach((step, index) => {
-    if (step.parallelWith != null && (step.parallelWith < 1 || step.parallelWith > index)) {
-      step.parallelWith = null;
-    }
-  });
+/** The first step has nothing above it, so it can never share a tick. */
+function normalizeTogether(): void {
+  if (form.steps[0]) form.steps[0].together = false;
 }
 
 function removeStep(index: number): void {
   form.steps.splice(index, 1);
-  fixParallelLinks();
+  normalizeTogether();
 }
 
 function moveStep(index: number, delta: number): void {
@@ -515,7 +552,7 @@ function moveStep(index: number, delta: number): void {
   if (!from || !to) return;
   steps[index] = to;
   steps[target] = from;
-  fixParallelLinks();
+  normalizeTogether();
 }
 
 async function generate(): Promise<void> {
@@ -533,7 +570,7 @@ async function generate(): Promise<void> {
     );
     if (!form.name.trim()) form.name = result.name;
     form.steps = result.steps.map(stepToDraft);
-    fixParallelLinks();
+    normalizeTogether();
     // The model may name the moment («когда колонка подключится»); without one the editor keeps its own trigger.
     if (result.trigger && triggers.value.some((item) => item.value === result.trigger)) {
       form.trigger = result.trigger;
@@ -550,7 +587,10 @@ async function generate(): Promise<void> {
 function buildTriggerConfig(): ScenarioTriggerConfig | undefined {
   switch (form.trigger) {
     case 'metrics':
-      return { condition: { metric: form.metric, op: form.op, value: Number(form.value) } };
+      return {
+        condition: { metric: form.metric, op: form.op, value: Number(form.value) },
+        repeatWhileTrue: form.repeatWhileTrue,
+      };
     case 'schedule':
       return { time: form.time, weekdays: [...form.weekdays].sort((left, right) => left - right) };
     case 'interval':
@@ -599,10 +639,8 @@ function validateForm(): string | null {
   if (triggerProblem) return triggerProblem;
   if (!form.steps.length) return 'Добавьте хотя бы один шаг';
   for (const [index, step] of form.steps.entries()) {
-    if (step.parallelWith != null && (step.parallelWith < 1 || step.parallelWith > index)) {
-      return index === 0
-        ? 'Шаг 1 — первый в сценарии: одновременно стартовать не с чем'
-        : `Шаг ${index + 1}: одновременно можно стартовать только с шагом 1–${index}`;
+    if (index === 0 && step.together) {
+      return 'Шаг 1 — первый в сценарии: одновременно стартовать не с чем';
     }
     const draft = draftToStep(step);
     if (draft.kind === 'say' && !draft.text) return `Шаг ${index + 1}: пустой текст для озвучки`;
@@ -690,9 +728,16 @@ async function remove(): Promise<void> {
   if (!target) return;
   deleting.value = true;
   try {
-    await api.delete(`/automation/${encodeURIComponent(target.id)}`);
+    const result = await api.delete<{ deleted: string; detached: number }>(
+      `/automation/${encodeURIComponent(target.id)}`,
+    );
     deleteTarget.value = null;
-    pushToast('info', `Сценарий «${target.name}» удалён`);
+    pushToast(
+      'info',
+      result.detached
+        ? `Сценарий «${target.name}» удалён, зависимых отключено: ${result.detached}`
+        : `Сценарий «${target.name}» удалён`,
+    );
     await load();
   } catch (caught) {
     pushToast('error', errorMessage(caught));
@@ -713,10 +758,9 @@ onMounted(() => {
       <div>
         <h1>Automation Studio</h1>
         <p>
-          Сценарий — это несколько шагов подряд: кольцо мигает, колонка говорит, в журнал падает
-          запись. Триггеров тринадцать: подключение и отключение станции, перезагрузка, обновление,
-          пороги метрик, громкость, Wi-Fi, Bluetooth, расписание, интервал и цепочка из другого
-          сценария.
+          Сценарий — это несколько шагов подряд: кольцо светится, колонка говорит, в журнал падает
+          запись. Сначала выберите, когда он запускается, затем соберите шаги. Сейчас доступно
+          {{ triggers.length }} триггеров.
         </p>
       </div>
       <div class="page-head__actions">
@@ -743,7 +787,7 @@ onMounted(() => {
         <div class="card stat">
           <div class="stat-top"><span class="stat-label">Сценариев</span><Workflow :size="15" class="muted" /></div>
           <div class="stat-value">{{ scenarios.length }}</div>
-          <div class="stat-foot"><span>Включено: {{ enabledCount }}</span><span class="mono">max 50</span></div>
+          <div class="stat-foot"><span>Включено: {{ enabledCount }}</span><span class="mono">лимит 50</span></div>
         </div>
         <div class="card stat">
           <div class="stat-top"><span class="stat-label">Последний запуск</span><Clock :size="15" class="muted" /></div>
@@ -753,7 +797,7 @@ onMounted(() => {
         <div class="card stat">
           <div class="stat-top"><span class="stat-label">Шагов</span><Zap :size="15" class="muted" /></div>
           <div class="stat-value">{{ stepCount }}</div>
-          <div class="stat-foot"><span>Свет, голос, журнал — по порядку</span><span class="mono">steps</span></div>
+          <div class="stat-foot"><span>Свет, голос, журнал — по порядку</span><span class="mono">шагов</span></div>
         </div>
       </div>
 
@@ -802,7 +846,7 @@ onMounted(() => {
                 <span class="truncate">{{ scenarioSummary(scenario) }}</span>
               </div>
               <div class="list-meta">
-                <span>cooldown {{ scenario.cooldownSec }} с</span>
+                <span v-if="scenarioNeedsCooldown(scenario)">не чаще раза в {{ scenario.cooldownSec }} с</span>
                 <span v-if="scenario.lastRunAt">· запуск {{ formatRelative(scenario.lastRunAt) }}</span>
                 <span v-if="scenario.lastResult" class="truncate">· {{ scenario.lastResult }}</span>
               </div>
@@ -875,16 +919,35 @@ onMounted(() => {
             <input id="scenario-name" v-model="form.name" class="input" maxlength="80" placeholder="Например: Авария — красное кольцо и голос" />
           </div>
           <div class="field">
-            <label for="scenario-trigger">Триггер</label>
-            <select id="scenario-trigger" v-model="form.trigger" class="select">
-              <optgroup v-for="group in triggerGroups" :key="group.group" :label="group.group">
-                <option v-for="item in group.items" :key="item.value" :value="item.value">{{ item.label }}</option>
-              </optgroup>
+            <label for="scenario-kind">Когда запускать</label>
+            <select id="scenario-kind" v-model="triggerKind" class="select">
+              <option v-for="kind in TRIGGER_KIND_OPTIONS" :key="kind.value" :value="kind.value">
+                {{ kind.label }}
+              </option>
             </select>
           </div>
-          <div class="field">
-            <label for="scenario-cooldown">Cooldown, секунд</label>
-            <input id="scenario-cooldown" v-model.number="form.cooldownSec" class="input" type="number" min="5" max="86400" />
+          <div v-if="triggerKind === 'event'" class="field">
+            <label for="scenario-event">Событие</label>
+            <select id="scenario-event" v-model="form.trigger" class="select">
+              <option v-for="item in eventTriggers" :key="item.value" :value="item.value">
+                {{ item.label }}
+              </option>
+            </select>
+          </div>
+          <div v-if="triggerKind === 'metric'" class="field">
+            <label for="scenario-metric-kind">Показатель</label>
+            <select id="scenario-metric-kind" v-model="form.trigger" class="select">
+              <option v-for="item in metricTriggers" :key="item.value" :value="item.value">
+                {{ item.label }}
+              </option>
+            </select>
+          </div>
+          <div v-if="showCooldown" class="field">
+            <label for="scenario-cooldown">Не повторять чаще, чем раз в</label>
+            <div class="row" style="gap: 8px">
+              <input id="scenario-cooldown" v-model.number="form.cooldownSec" class="input" type="number" min="5" max="86400" />
+              <span class="muted">сек</span>
+            </div>
           </div>
 
           <div v-if="activeTriggerHint" class="span-2 field-hint" style="margin: -4px 0 0">
@@ -910,6 +973,10 @@ onMounted(() => {
                 <input v-model.number="form.value" class="input" type="number" min="-500" max="500" step="1" aria-label="Порог" />
               </div>
             </div>
+            <label class="check span-2" style="gap: 6px">
+              <input v-model="form.repeatWhileTrue" type="checkbox" />
+              <span>Срабатывать каждый раз, пока условие выполняется (иначе — один раз при переходе порога)</span>
+            </label>
           </template>
 
           <template v-else-if="form.trigger === 'schedule'">
@@ -1073,21 +1140,10 @@ onMounted(() => {
                 </div>
                 <div class="list-meta" style="align-items: center; gap: 8px">
                   <span>{{ stepSummary(step) }}</span>
-                  <span v-if="index > 0" class="row" style="gap: 6px; align-items: center">
-                    <label class="muted" :for="`step-parallel-${index}`" style="font-size: 11.5px">
-                      одновременно с шагом
-                    </label>
-                    <select
-                      :id="`step-parallel-${index}`"
-                      v-model.number="step.parallelWith"
-                      class="select"
-                      style="width: 92px"
-                      aria-label="Стартовать одновременно с шагом"
-                    >
-                      <option :value="null">—</option>
-                      <option v-for="n in index" :key="n" :value="n">{{ n }}</option>
-                    </select>
-                  </span>
+                  <label v-if="index > 0" class="check" style="gap: 4px">
+                    <input v-model="step.together" type="checkbox" />
+                    <span>вместе с предыдущим</span>
+                  </label>
                 </div>
               </div>
               <div class="row" style="gap: 4px">
@@ -1129,8 +1185,8 @@ onMounted(() => {
         <div class="alert alert--info">
           <Info :size="15" />
           <div>
-            «Одновременно с шагом N» запускает шаг в тот же момент, что и шаг N, — без задержки
-            между кольцом и голосом. Связать можно только с предыдущим шагом. Сценарий хранится в
+            «Вместе с предыдущим» запускает шаг в тот же момент, что и шаг выше, — без задержки
+            между кольцом и голосом. Первый шаг стартовать вместе не может. Сценарий хранится в
             data/scenarios.json. Кольцо описано рецептом (цвета и движение), а не пикселями — на
             станции с другим числом зон оно растянется само. Озвучка говорит штатным голосом Алисы
             через саму станцию и не зависит от ИИ-провайдера.
