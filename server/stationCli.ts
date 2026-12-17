@@ -70,10 +70,11 @@ function normalizeCommand(text: string): string {
 
 /**
  * Build the shell pipeline that feeds one already-formatted CLI line (e.g. `q пауза`) to `q cli`
- * and then closes it with `x`. The line is quoted once, as-is: callers pass the whole CLI command.
- */
+* Feeds one already-formatted CLI line (e.g. `q пауза`) to `q cli` and then closes the input.
+  * The line is quoted once, as-is: callers pass the whole CLI command.
+  */
 export function buildCliScript(line: string, holdSeconds: number): string {
-  return `( printf '%s\\n' ${shellQuote(line)}; sleep ${holdSeconds}; printf 'x\\n' ) | ${CLI}`;
+  return `( printf '%s\\n' ${shellQuote(line)}; sleep ${holdSeconds} ) | ${CLI}`;
 }
 
 function enqueue<T>(task: () => Promise<T>): Promise<T> {
