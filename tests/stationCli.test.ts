@@ -6,21 +6,26 @@ import {
 } from '../server/stationCli.ts';
 
 describe('station CLI script', () => {
-  it('feeds the command line as-is, without adding a second q prefix', () => {
-    const script = buildCliScript('q пауза', 2);
-    expect(script).toContain(`printf '%s\\n' 'q пауза'`);
+  it('sends the menu key q first and the text as a separate line', () => {
+    const script = buildCliScript('пауза', 3);
+    expect(script).toContain(`printf 'q\\n' >&3`);
+    expect(script).toContain(`printf '%s\\n' 'пауза' >&3`);
+    expect(script).toContain('sleep 3');
+    expect(script).toContain(`printf 'x\\n' >&3`);
+    expect(script).not.toContain(`'q пауза'`);
     expect(script).not.toContain('q q ');
-    expect(script).toContain(`| /system/vendor/quasar/q cli`);
   });
 
   it('quotes single quotes inside the command text', () => {
-    const script = buildCliScript(`q it's`, 1);
-    expect(script).toContain(`printf '%s\\n' 'q it'\\''s'`);
+    const script = buildCliScript(`it's`, 1);
+    expect(script).toContain(`printf '%s\\n' 'it'\\''s'`);
   });
 
-  it('keeps the hold time between the command and the closing x', () => {
-    const script = buildCliScript('q продолжи', 3);
-    expect(script).toContain('sleep 3');
+  it('feeds the console through a FIFO and cleans it up', () => {
+    const script = buildCliScript('продолжи', 2);
+    expect(script).toContain('mkfifo "$FIFO"');
+    expect(script).toContain(`< "$FIFO" > "$OUT"`);
+    expect(script).toContain('rm -f "$FIFO" "$OUT"');
   });
 });
 

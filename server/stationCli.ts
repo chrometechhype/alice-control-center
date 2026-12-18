@@ -6,10 +6,15 @@ import type { AlicePlayerStatus, AliceTrackLogInfo, NowPlayingStatus } from '../
 
 /**
  * The station ships `q cli`, a small console over the same local aliced socket that Alice's voice
- * uses. `q <text>` is the text-input path (`Vins.TextInput`).
- * 
- * Player keys (p/n/l/o) in q cli do NOT work — they hit "Not connected to PlaybackControlCapability".
- * Instead we send voice-style text commands to Alice: "пауза", "продолжи", "следующий трек", "предыдущий трек".
+ * uses. Its menu key `q` opens Text Input Query, the next line is the text itself (`Vins.TextInput`),
+ * and `x` exits.
+ *
+ * The console reads keys line by line from an interactive stdin: feeding the whole script through a
+ * pipe swallows both the menu key and the text without any request. A FIFO delivers each line on its
+ * own, which is what actually produces a Vins.TextInput on station firmware.
+ *
+ * Player keys (p/n/l/o) in q cli are not connected to PlaybackControlCapability, so the player
+ * buttons send voice-style text commands: "пауза", "продолжи", "следующий трек", "предыдущий трек".
  * Nothing here goes through the cloud and no OAuth token is involved — the station does the work itself.
  */
 const CLI = '/system/vendor/quasar/q cli';
@@ -69,12 +74,32 @@ function normalizeCommand(text: string): string {
 }
 
 /**
- * Build the shell pipeline that feeds one already-formatted CLI line (e.g. `q пауза`) to `q cli`
-* Feeds one already-formatted CLI line (e.g. `q пауза`) to `q cli` and then closes the input.
-  * The line is quoted once, as-is: callers pass the whole CLI command.
-  */
-export function buildCliScript(line: string, holdSeconds: number): string {
-  return `( printf '%s\\n' ${shellQuote(line)}; sleep ${holdSeconds} ) | ${CLI}`;
+ * Build the remote shell script that feeds the console through a FIFO: menu key `q`, then the text
+ * as a separate line, then `x` after `holdSeconds`. The text is quoted once, as-is; callers pass
+ * only the phrase, without any CLI menu prefix.
+ */
+export function buildCliScript(text: string, holdSeconds: number): string {
+  return [
+    'FIFO="/tmp/acc-qcli.$$.fifo"',
+    'OUT="/tmp/acc-qcli.$$.out"',
+    'rm -f "$FIFO" "$OUT"',
+    'mkfifo "$FIFO"',
+    `${CLI} < "$FIFO" > "$OUT" 2>&1 &`,
+    'PID=$!',
+    'exec 3> "$FIFO"',
+    'sleep 2',
+    "printf 'q\\n' >&3",
+    'sleep 2',
+    `printf '%s\\n' ${shellQuote(text)} >&3`,
+    `sleep ${holdSeconds}`,
+    "printf 'x\\n' >&3",
+    'sleep 1',
+    'exec 3>&-',
+    'sleep 1',
+    'cat "$OUT"',
+    'kill $PID 2>/dev/null',
+    'rm -f "$FIFO" "$OUT"',
+  ].join('\n');
 }
 
 function enqueue<T>(task: () => Promise<T>): Promise<T> {
@@ -113,7 +138,7 @@ async function runCli(line: string, holdSeconds = 2): Promise<void> {
 
 export async function sendAliceCommand(text: string): Promise<{ sent: true; text: string }> {
   const command = normalizeCommand(text);
-  await runCli(`q ${command}`);
+  await runCli(command);
   lastAction = 'command';
   lastActionAt = Date.now();
   eventLog.append({
@@ -130,7 +155,7 @@ export async function sendPlayerAction(
   action: AlicePlayerAction,
 ): Promise<{ sent: true; action: AlicePlayerAction }> {
   const entry = playerCommandFor(action, playerPaused);
-  await runCli(`q ${entry.text}`);
+  await runCli(entry.text);
   // Commit the toggle only after the station accepted the command.
   playerPaused = entry.paused;
   lastAction = entry.label;
