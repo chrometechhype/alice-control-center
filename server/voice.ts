@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import type { StationAdapter } from './adapters/StationAdapter.ts';
 import { AccError } from './errors.ts';
-import { isStationWav, MAX_SOURCE_BYTES, toStationWav } from './audioConvert.ts';
+import { isStationWav, MAX_SOURCE_BYTES, stationWavSeconds, toStationWav } from './audioConvert.ts';
+import { audioRouteState } from './audioRoute.ts';
 
 /**
  * One-shot playback: the panel puts a file into /tmp, plays it and removes it in the same remote
@@ -39,7 +40,7 @@ export async function findPlayers(adapter: StationAdapter): Promise<string[]> {
   return cachedPlayers;
 }
 
-function commandFor(player: string, file: string, limitSeconds: number): string {
+export function commandFor(player: string, file: string, limitSeconds: number, device?: string): string {
   const target = quote(file);
   switch (player) {
     case 'ffplay':
@@ -50,7 +51,10 @@ function commandFor(player: string, file: string, limitSeconds: number): string 
       return `paplay ${target}`;
     case 'aplay':
       // Without -d a broken clip would hold the channel until the SSH timeout fires.
-      return `aplay -q -d ${limitSeconds} ${target}`;
+      // -D selects the panel's own FIFO while headphones are routed, otherwise the station default.
+      return device
+        ? `aplay -q -D ${device} -d ${limitSeconds} ${target}`
+        : `aplay -q -d ${limitSeconds} ${target}`;
     case 'gstreamer':
       return `gst-launch-1.0 -q filesrc location=${target} ! decodebin ! audioconvert ! autoaudiosink`;
     default:
@@ -96,10 +100,42 @@ async function run(
 }
 
 /**
- * Plays an arbitrary audio buffer on the station. Formats the card cannot take are decoded by
- * ffmpeg on the computer first, because the station's own `aplay` has no resampling plugin.
+ * A clip can be a few minutes long, and on the routed path several overlapping aplay processes would
+ * write into the same named pipe at once, interleaving bytes. Everything that plays through the
+ * panel therefore goes through one queue. A long background clip keeps its turn for its expected
+ * duration (capped at ten minutes) instead of letting the next clip jump into the middle of it.
  */
-export async function playBufferOnStation(
+let clipTail: Promise<void> = Promise.resolve();
+
+async function queued<T>(task: () => Promise<T>, holdAfter?: (value: T) => number): Promise<T> {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const previous = clipTail;
+  clipTail = previous.then(() => gate, () => gate);
+  await previous.catch(() => undefined);
+  let holdMs = 0;
+  try {
+    const value = await task();
+    holdMs = holdAfter?.(value) ?? 0;
+    return value;
+  } finally {
+    if (holdMs > 0) {
+      setTimeout(release, holdMs).unref();
+    } else {
+      release();
+    }
+  }
+}
+
+function missingClipDevice(message: string): boolean {
+  return /Unknown PCM|audio open error|No such file or directory|cannot open slave|Invalid argument/i.test(
+    message,
+  );
+}
+
+async function playBufferNow(
   adapter: StationAdapter,
   source: Buffer,
   ext: string,
@@ -116,26 +152,56 @@ export async function playBufferOnStation(
   const alreadyPcm = ext === 'wav' && isStationWav(source);
   let data = source;
   let player = flexible ?? players[0];
-  let seconds = 0;
+  let seconds = alreadyPcm ? stationWavSeconds(source) : 0;
   let converted = false;
-  if (!flexible && !alreadyPcm) {
-    const prepared = await toStationWav(source);
-    data = prepared.data;
-    seconds = prepared.seconds;
-    converted = true;
+  if (!flexible) {
+    // A raw-PCM-only station must play through aplay, which both accepts our WAV and supports the
+    // dedicated acc_clip PCM while headphones are routed. paplay cannot be steered away from the
+    // voice FIFO, so it is only a fallback when aplay is absent.
     player = players.includes('aplay') ? 'aplay' : players[0];
+    if (!alreadyPcm) {
+      const prepared = await toStationWav(source);
+      data = prepared.data;
+      seconds = prepared.seconds;
+      converted = true;
+    }
   }
   // Two overlapping plays in the same millisecond must not share a temp file; the random suffix
   // keeps the second write from clobbering (and the second rm from deleting) the first.
   const file = `${TEMP_DIR}/acc-play-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}.${converted ? 'wav' : ext}`;
-  await adapter.writeFile(file, data, 0o600);
-  // A subshell so the cleanup runs and `exit` leaves the outer shell alive to report the code.
-  const command = `( ${commandFor(player, file, playLimit(seconds))}; rc=$?; rm -f ${quote(file)}; exit $rc )`;
-  const played = await run(adapter, command, seconds);
-  if (played.result === 'failed') {
+  const route = player === 'aplay' ? await audioRouteState(adapter, 5_000).catch(() => null) : null;
+  // While the unified headphone route is active, default playback is Alice's voice FIFO. Clips need
+  // their own PCM so a simultaneous reply does not corrupt bytes in the same pipe.
+  const devices: Array<string | undefined> = route?.on ? ['acc_clip', undefined] : [undefined];
+  let played: { result: 'ok' | 'failed' | 'background'; message: string } | null = null;
+  let playError: unknown = null;
+  try {
+    for (let attempt = 0; attempt < devices.length; attempt += 1) {
+      await adapter.writeFile(file, data, 0o600);
+      // A subshell so the cleanup runs and `exit` leaves the outer shell alive to report the code.
+      const command = `( ${commandFor(player, file, playLimit(seconds), devices[attempt])}; rc=$?; rm -f ${quote(file)}; exit $rc )`;
+      played = await run(adapter, command, seconds);
+      if (played.result !== 'failed') break;
+      if (devices[attempt] && missingClipDevice(played.message)) {
+        // A stale route cache or an older station layout without acc_clip: fall back to the default
+        // PCM, which still goes through the mixer's voice FIFO while the route is up.
+        continue;
+      }
+      break;
+    }
+  } catch (error) {
+    playError = error;
+    throw error;
+  } finally {
+    if (!played || played.result === 'failed' || playError) {
+      await adapter.exec(`rm -f ${quote(file)}`, { timeoutMs: 5_000, maxBytes: 1_000 }).catch(() => undefined);
+    }
+  }
+  const outcome = played ?? { result: 'failed' as const, message: 'Плеер не запустился' };
+  if (outcome.result === 'failed') {
     throw new AccError(
       'PLAYBACK_FAILED',
-      `Станция не смогла воспроизвести звук: ${played.message}`,
+      `Станция не смогла воспроизвести звук: ${outcome.message}`,
       502,
     );
   }
@@ -143,8 +209,24 @@ export async function playBufferOnStation(
     player,
     seconds: Math.round(seconds * 10) / 10,
     converted,
-    finished: played.result === 'ok',
+    finished: outcome.result === 'ok',
   };
+}
+
+/**
+ * Plays an arbitrary audio buffer on the station. Formats the card cannot take are decoded by
+ * ffmpeg on the computer first, because the station's own `aplay` has no resampling plugin.
+ */
+export async function playBufferOnStation(
+  adapter: StationAdapter,
+  source: Buffer,
+  ext: string,
+): Promise<PlaybackResult> {
+  return queued(
+    () => playBufferNow(adapter, source, ext),
+    (result) =>
+      result.finished ? 0 : Math.round(Math.min(Math.max(result.seconds, 1), 600) * 1000) + 3_000,
+  );
 }
 
 /** Plays a file that already lives on the station by reading it back and streaming it to the card. */

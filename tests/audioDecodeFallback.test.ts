@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isStationWav } from '../server/audioConvert.ts';
+import { isStationWav, stationWavSeconds } from '../server/audioConvert.ts';
 import { wavHeader } from '../src/lib/audioForStation.ts';
 
 /**
@@ -34,5 +34,11 @@ describe('the WAV the phone writes for the station', () => {
     expect(isStationWav(float)).toBe(false);
 
     expect(isStationWav(Buffer.from('RIFFJUNKWAVEsome text file that is not audio........'))).toBe(false);
+  });
+
+  it('reads the clip duration from the header', () => {
+    expect(stationWavSeconds(pcm(2, 2, 48_000))).toBeCloseTo(2, 2);
+    expect(stationWavSeconds(pcm(3, 1, 16_000))).toBeCloseTo(3, 2);
+    expect(stationWavSeconds(Buffer.from('not a wav'))).toBe(0);
   });
 });

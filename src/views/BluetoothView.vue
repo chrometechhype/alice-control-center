@@ -10,7 +10,6 @@ import {
   Info,
   Link2,
   LoaderCircle,
-  Music2,
   Power,
   RefreshCw,
   ShieldCheck,
@@ -43,6 +42,8 @@ interface BtDevice {
 }
 
 type MusicMode = 'on' | 'off' | 'unsupported';
+type MixerHealth = 'ok' | 'retry' | 'dead' | 'stale' | 'starting' | 'none';
+type OverlayHealth = 'on' | 'off' | 'bad';
 
 interface AudioRoute {
   on: boolean;
@@ -50,7 +51,9 @@ interface AudioRoute {
   restarted: boolean;
   skipped?: boolean;
   music?: MusicMode;
-  musicError?: string;
+  mixer?: MixerHealth;
+  overlay?: OverlayHealth;
+  chain?: 'ok' | 'incomplete';
   error?: string;
 }
 
@@ -58,7 +61,14 @@ interface BtStatus {
   controller: BtController;
   devices: BtDevice[];
   scanning: boolean;
-  audioRoute: { on: boolean; address: string | null; music?: MusicMode };
+  audioRoute: {
+    on: boolean;
+    address: string | null;
+    music?: MusicMode;
+    mixer?: MixerHealth;
+    overlay?: OverlayHealth;
+    chain?: 'ok' | 'incomplete';
+  };
   raw: string;
 }
 
@@ -93,11 +103,25 @@ const routedDevice = computed(
   () => devices.value.find((device) => device.address === routedAddress.value) ?? null,
 );
 
-/** The music mode only means something while the sound is in the headphones. */
-const musicMode = computed<MusicMode | null>(() =>
-  routedAddress.value ? (status.value?.audioRoute?.music ?? 'off') : null,
-);
-const musicOn = computed(() => musicMode.value === 'on');
+const route = computed(() => status.value?.audioRoute ?? null);
+const routeHealthy = computed(() => {
+  const current = route.value;
+  if (!current?.on) return false;
+  const mixerOk = current.mixer === undefined || current.mixer === 'ok';
+  const overlayOk = current.overlay === undefined || current.overlay === 'on';
+  const chainOk = current.chain === undefined || current.chain === 'ok';
+  return mixerOk && overlayOk && chainOk;
+});
+const routeProblem = computed(() => {
+  const current = route.value;
+  if (!current?.on || routeHealthy.value) return '';
+  if (current.chain === 'incomplete') return 'Цепочка вывода ALSA на станции неполная — включите маршрут заново.';
+  if (current.overlay !== undefined && current.overlay !== 'on') return 'Настройка музыки на станции не применилась — включите маршрут заново.';
+  if (current.mixer && current.mixer !== 'ok') {
+    return 'Микшер звука на станции ещё запускается или перезапускается. Если звук не появится, включите маршрут заново.';
+  }
+  return '';
+});
 
 const controllerName = computed(
   () =>
@@ -152,7 +176,7 @@ async function connect(device: BtDevice): Promise<void> {
     await load();
     const route = result.audioRoute;
     if (route?.on) {
-      pushToast('ok', `Подключено: ${device.name}. Голос Алисы и звуки панели идут в наушники`);
+      pushToast('ok', `Подключено: ${device.name}. Голос, Яндекс Музыка и клипы идут в наушники`);
     } else if (route?.error) {
       pushToast('error', `Подключено: ${device.name}. Но звук остался в колонке: ${route.error}`);
     } else {
@@ -184,30 +208,26 @@ async function disconnect(device: BtDevice): Promise<void> {
   }
 }
 
-async function setAudioRoute(on: boolean, music = false, address?: string): Promise<void> {
+async function setAudioRoute(on: boolean, address?: string): Promise<void> {
   audioRouteBusy.value = true;
   error.value = '';
   try {
+    // `music` stays in the request for compatibility with older backends; the current route is
+    // always unified and ignores the flag.
     const result = await api.post<AudioRoute & { name?: string }>('/bluetooth/audio-route', {
       on,
-      music,
+      music: on,
       ...(address ? { address } : {}),
     });
     await load();
     if (!on) {
       if (result.error) pushToast('error', result.error);
-      else if (result.musicError) pushToast('info', result.musicError);
       else pushToast('info', 'Звук снова в колонке');
-    } else if (result.musicError) {
-      pushToast('info', result.musicError);
     } else {
-      const tail =
-        result.music === 'on'
-          ? 'и Яндекс Музыка теперь играет в них'
-          : result.music === 'unsupported'
-            ? 'режим музыки для этой прошивки не нужен'
-            : 'голос Алисы и звуки панели — в наушниках';
-      pushToast('ok', `Звук станции идёт в наушники${result.name ? `: ${result.name}` : ''}, ${tail}.`);
+      pushToast(
+        'ok',
+        `Голос Алисы, Яндекс Музыка и клипы идут в наушники${result.name ? `: ${result.name}` : ''}.`,
+      );
     }
   } catch (caught) {
     error.value = errorMessage(caught);
@@ -285,7 +305,7 @@ onMounted(() => {
         <p>
           Реальный адаптер колонки через <span class="code-inline">bluetoothctl</span>. ACC сопрягает
           устройства без ручного PIN и не устанавливает Bluetooth-демоны. Когда к колонке подключены
-          наушники, голос Алисы и звуки панели идут в них.
+          наушники, голос Алисы, Яндекс Музыка и клипы панели идут в них одновременно.
         </p>
       </div>
       <div class="page-head__actions">
@@ -333,43 +353,13 @@ onMounted(() => {
         <div>{{ error }}</div>
       </div>
 
-      <div v-if="routedAddress" class="alert" :class="musicOn ? 'alert--success' : 'alert--info'">
+      <div v-if="routedAddress" class="alert" :class="routeHealthy ? 'alert--success' : 'alert--warn'">
         <Headphones :size="16" />
         <div style="flex: 1">
-          Звук станции идёт в наушники{{ routedDevice ? ` «${routedDevice.name}»` : '' }}: голос Алисы и
-          звуки панели.
-          <template v-if="musicOn">
-            Колонка больше не считает их внешним плеером, поэтому Яндекс Музыка в них не обрывается.
-          </template>
-          <template v-else-if="musicMode === 'unsupported'">
-            На этой прошивке колонка не описывает внешний Bluetooth-плеер, так что музыка должна играть в
-            наушниках и без режима.
-          </template>
-          <template v-else>
-            Пока режим выключен, колонка принимает наш же Bluetooth-поток за внешний плеер и обрывает трек
-            через долю секунды.
-          </template>
+          Голос Алисы, Яндекс Музыка и клипы панели идут в наушники{{ routedDevice ? ` «${routedDevice.name}»` : '' }}
+          одновременно: микшер сводит их в один A2DP-поток, поэтому музыка не обрывает ответы Алисы.
+          <template v-if="routeProblem"> {{ routeProblem }}</template>
         </div>
-        <button
-          v-if="musicMode === 'off'"
-          class="btn btn--primary btn--sm"
-          :disabled="audioRouteBusy"
-          @click="setAudioRoute(true, true)"
-        >
-          <LoaderCircle v-if="audioRouteBusy" :size="14" class="spin" />
-          <Music2 v-else :size="14" />
-          Музыку в наушники
-        </button>
-        <button
-          v-else-if="musicMode === 'on'"
-          class="btn btn--soft btn--sm"
-          :disabled="audioRouteBusy"
-          @click="setAudioRoute(true, false)"
-        >
-          <LoaderCircle v-if="audioRouteBusy" :size="14" class="spin" />
-          <Music2 v-else :size="14" />
-          Только голос
-        </button>
         <button class="btn btn--soft btn--sm" :disabled="audioRouteBusy" @click="setAudioRoute(false)">
           <LoaderCircle v-if="audioRouteBusy" :size="14" class="spin" />
           <Speaker v-else :size="14" />
@@ -463,9 +453,9 @@ onMounted(() => {
                 <button
                   v-if="device.connected && routedAddress !== device.address"
                   class="btn btn--ghost btn--icon btn--sm"
-                  title="Вывести звук станции в это устройство"
+                  title="Вывести голос, музыку и клипы в это устройство"
                   :disabled="audioRouteBusy"
-                  @click="setAudioRoute(true, false, device.address)"
+                  @click="setAudioRoute(true, device.address)"
                 >
                   <LoaderCircle v-if="audioRouteBusy" :size="14" class="spin" />
                   <Headphones v-else :size="14" />
@@ -531,7 +521,8 @@ onMounted(() => {
               <li><Info :size="14" /><span>Ручной PIN не вводится: подтверждение происходит на телефоне или устройстве.</span></li>
               <li><Info :size="14" /><span>Выключение адаптера требует подтверждения.</span></li>
               <li><Info :size="14" /><span>Если наушники отключатся сами, звук вернётся в колонку в течение минуты.</span></li>
-              <li><Info :size="14" /><span>«Музыку в наушники» — это режим: панель подменяет конфиг quasar копией из /tmp без признака внешнего Bluetooth-плеера и перезапускает демон этой возможности, поэтому Алиса замолкает секунд на десять. Во флеш-память ничего не пишется, а перезагрузка станции возвращает прошивку как была.</span></li>
+              <li><Info :size="14" /><span>При новом подключении наушников маршрут включается автоматически. Кнопка «Вернуть в колонку» удерживает звук в колонке до отключения наушников.</span></li>
+              <li><Info :size="14" /><span>Маршрут в наушники единый: голос Алисы, Яндекс Музыка и клипы панели сводятся микшером в один A2DP-поток. На время маршрута панель подменяет конфиг quasar копией из /tmp (без признака внешнего Bluetooth-плеера и с отдельным каналом для музыки) и перезапускает демоны станции, поэтому Алиса замолкает на несколько секунд. Во флеш-память ничего не пишется, а перезагрузка станции возвращает прошивку как была.</span></li>
             </ul>
             <div class="alert alert--warn mt-12">
               <AlertTriangle :size="15" />

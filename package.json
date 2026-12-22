@@ -1,6 +1,6 @@
 {
   "name": "alice-control-center",
-  "version": "1.0.0-alpha.31",
+  "version": "1.0.0-alpha.32",
   "private": true,
   "type": "module",
   "description": "Alice Control Center — локальная панель управления рутованной Яндекс Станцией",
@@ -13,6 +13,7 @@
     "start": "tsx server/index.ts",
     "debug:full": "tsx server/cli/fullDebug.ts --full-debug",
     "test": "vitest run",
+    "mixer:build": "node scripts/build-station-mixer.mjs",
     "package": "node scripts/package-release.mjs"
   },
   "dependencies": {

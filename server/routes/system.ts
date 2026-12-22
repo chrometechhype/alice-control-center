@@ -153,6 +153,33 @@ const DIAGNOSTIC_COMMANDS: Array<{ label: string; command: string }> = [
   { label: 'Температура', command: 'cat /sys/class/thermal/thermal_zone0/temp' },
   { label: 'Причина перезагрузки', command: 'cat /sys/class/aml_info/reboot_reason' },
   { label: 'Процессы', command: 'ps' },
+  {
+    // Read-only: explains «нет интернета» without touching resolv.conf, unbound or the firewall.
+    label: 'Сеть и DNS',
+    command:
+      "echo '# resolv.conf'; cat /etc/resolv.conf 2>/dev/null; " +
+      "echo '# маршрут по умолчанию'; ip route show default 2>/dev/null || sed -n '2,5p' /proc/net/route; " +
+      "echo '# проверка имён'; T=''; command -v timeout >/dev/null 2>&1 && T='timeout 2'; " +
+      'for h in yandex.ru music.yandex.net api.yandex.net; do ' +
+      "if command -v nslookup >/dev/null 2>&1; then r=$($T nslookup \"$h\" 127.0.0.1 2>&1 | tail -n +3 | tr '\\n' ' '); " +
+      "elif command -v getent >/dev/null 2>&1; then r=$($T getent hosts \"$h\" 2>&1 | head -n 2 | tr '\\n' ' '); " +
+      "else r='нет nslookup и getent'; fi; echo \"$h -> ${r:-нет ответа}\"; done",
+  },
+  {
+    // The microphone depends on pcm.!default.capture.pcm; this shows what the firmware records from.
+    label: 'Микрофон и захват ALSA',
+    command:
+      "echo '# файлы ALSA'; ls -l /etc/asound.conf /tmp/asound-vol.conf /etc/asound-softvol.conf 2>&1; " +
+      "echo '# pcm.!default'; sed -n '/^pcm\\.!default/,/^}/p' /etc/asound.conf 2>/dev/null; " +
+      "echo '# устройства захвата'; grep -i capture /proc/asound/pcm 2>/dev/null || echo 'нет данных /proc/asound/pcm'",
+  },
+  {
+    label: 'Маршрут в наушники',
+    command:
+      "echo '# состояние маршрута'; if [ -f /tmp/acc-audio-route.sh ]; then sh /tmp/acc-audio-route.sh state 2>&1; else echo 'маршрут не установлен — вывод штатный'; fi; " +
+      "echo '# микшер'; cat /tmp/acc-mix/status 2>/dev/null || echo 'нет статуса микшера'; " +
+      "echo '# A2DP'; bluealsa-aplay -L 2>/dev/null || echo 'bluealsa-aplay недоступен'",
+  },
 ];
 
 systemRouter.get(

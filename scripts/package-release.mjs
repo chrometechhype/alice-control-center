@@ -44,9 +44,22 @@ for (const required of [
   'scripts/acc-start.ps1',
   'scripts/acc-tray.ps1',
   'scripts/acc-full-debug.ps1',
+  'server/bin/acc-mixer-linux-arm64',
+  'server/bin/acc-mixer-linux-arm',
+  'server/bin/acc-mixer-linux-amd64',
 ]) {
   if (!fs.existsSync(path.join(root, required))) {
-    throw new Error(`Не найден ${required}. Сначала выполните npm run build.`);
+    throw new Error(
+      `Не найден ${required}. Выполните npm run build и npm run mixer:build (нужен Go).`,
+    );
+  }
+}
+
+for (const arch of ['arm64', 'arm', 'amd64']) {
+  const binary = path.join(root, 'server', 'bin', `acc-mixer-linux-${arch}`);
+  const header = fs.readFileSync(binary).subarray(0, 4);
+  if (header[0] !== 0x7f || header.subarray(1, 4).toString('ascii') !== 'ELF') {
+    throw new Error(`server/bin/acc-mixer-linux-${arch} не является Linux ELF-бинарником. Пересоберите микшер.`);
   }
 }
 

@@ -145,3 +145,14 @@ export function isStationWav(buffer: Buffer): boolean {
     && buffer.readUInt16LE(20) === 1
     && buffer.readUInt16LE(34) === 16;
 }
+
+/** Duration of a station WAV, read from its own header so long clips get the right timeout. */
+export function stationWavSeconds(buffer: Buffer): number {
+  const bytes = wavDataBytes(buffer);
+  if (!bytes) return 0;
+  const channels = buffer.readUInt16LE(22) || TARGET_CHANNELS;
+  const rate = buffer.readUInt32LE(24) || TARGET_SAMPLE_RATE;
+  const bits = buffer.readUInt16LE(34) || 16;
+  const bytesPerSecond = rate * channels * (bits / 8);
+  return bytesPerSecond > 0 ? Math.max(0.1, bytes / bytesPerSecond) : 0;
+}

@@ -405,10 +405,17 @@ export function btFailureText(output: string): string {
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean);
+  // D-Bus errors are the authoritative line even when stdout also carries progress text.
+  const dbusError = lines.find(
+    (line) => /^Error\s+[A-Za-z_][\w.]*:/i.test(line) || /\borg\.(bluez|freedesktop)\.[A-Za-z]+\.[A-Za-z]/i.test(line),
+  );
   return (
+    dbusError ??
     lines.find((line) =>
-      /error org\.bluez|failed|authentication|not available|page timeout|host is down|no such device|invalid arguments|not connected|busy|in progress|no agent|timed out/i.test(line),
-    ) ?? lines.at(-1) ?? ''
+      /error org\.bluez|failed|authentication|not available|not ready|profile unavailable|not supported|already connected|already exists|does not exist|no such device|invalid arguments|not connected|busy|in progress|no agent|not permitted|not authorized|timed out|page timeout|host is down|connection attempt failed/i.test(line),
+    ) ??
+    lines.at(-1) ??
+    ''
   );
 }
 
@@ -428,24 +435,45 @@ export function explainBtFailure(output: string, address: string): string {
     return 'Колонка не смогла поднять Bluetooth-агента. Подождите пару секунд и повторите — если не помогает, перезагрузите колонку.';
   if (lower.includes('not powered'))
     return 'Bluetooth-адаптер колонки выключен. Нажмите «Включить» и повторите.';
-  if (lower.includes('alreadyexists') || lower.includes('already paired'))
+  if (lower.includes('notready') || lower.includes('not ready'))
+    return 'Bluetooth-адаптер колонки ещё не готов или выключен. Подождите пару секунд и повторите.';
+  if (lower.includes('alreadyconnected') || lower.includes('already connected'))
+    return `Устройство ${address} уже подключено — повторите действие, если звук ещё не переключился.`;
+  if (lower.includes('alreadyexists') || lower.includes('already exists') || lower.includes('already paired'))
     return `Устройство ${address} уже сопряжено — повторное сопряжение не нужно, просто нажмите «Подключить».`;
-  if (lower.includes('authentication') || lower.includes('pin code'))
+  if (lower.includes('authenticationcanceled') || lower.includes('authentication cancelled'))
+    return 'Сопряжение отменено на устройстве. Повторите и подтвердите подключение на наушниках или телефоне.';
+  if (
+    lower.includes('authenticationrejected') ||
+    lower.includes('authenticationfailed') ||
+    lower.includes('authenticationtimeout') ||
+    lower.includes('authentication') ||
+    lower.includes('pin code')
+  )
     return 'Наушники отклонили сопряжение. Так бывает, когда они уже заняты телефоном: отключите их там и повторите.';
+  if (lower.includes('profileunavailable') || lower.includes('profile unavailable') || lower.includes('not supported') || lower.includes('unsupported'))
+    return `Устройство ${address} не предложило нужный аудиопрофиль A2DP. Если это наушники, отключите их от телефона, заново включите режим сопряжения и повторите.`;
   if (
     lower.includes('host is down') ||
     lower.includes('page timeout') ||
     lower.includes('timed out') ||
-    lower.includes('not available')
+    lower.includes('not available') ||
+    lower.includes('connectionattemptfailed') ||
+    lower.includes('connection attempt failed') ||
+    lower.includes('software caused connection abort') ||
+    lower.includes('connection refused') ||
+    lower.includes('connection reset')
   )
     return `Колонка не достучалась до ${address}: наушники спят в кейсе, далеко или подключены к телефону. К двум устройствам сразу они не умеют — отключите их на телефоне, поднесите к колонке, нажмите «Сканировать» и повторите.`;
   if (lower.includes('no such device') || lower.includes('invalid arguments'))
     return `Колонка не знает адрес ${address}. Нажмите «Сканировать», чтобы найти устройство заново.`;
   if (lower.includes('not connected')) return `${address} уже отключено — активного соединения нет.`;
-  if (lower.includes('busy') || lower.includes('in progress'))
+  if (lower.includes('busy') || lower.includes('in progress') || lower.includes('inprogress'))
     return 'Адаптер колонки занят другим Bluetooth-действием. Подождите 10-15 секунд и повторите.';
-  if (lower.includes('unknownobject') || lower.includes('does not exist'))
+  if (lower.includes('unknownobject') || lower.includes('does not exist') || lower.includes('unknowndevice'))
     return `Колонка не знает адрес ${address}. Нажмите «Сканировать», чтобы найти устройство заново.`;
+  if (lower.includes('not permitted') || lower.includes('not authorized') || lower.includes('not allowed'))
+    return 'Колонка не разрешила это Bluetooth-действие. Проверьте, что адаптер включён, и повторите.';
   return `Bluetooth-действие не удалось: ${text}`;
 }
 
