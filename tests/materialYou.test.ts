@@ -60,15 +60,15 @@ describe('materialYou', () => {
       'primary-container': '#2B4678',
       'on-secondary-container': '#DAE2F9',
       'secondary-container': '#3E4759',
-      background: '#111318',
-      surface: '#111318',
-      'surface-container-low': '#191C20',
-      'surface-container': '#1D2024',
-      'surface-container-high': '#282A2F',
-      'surface-container-highest': '#33353A',
-      'on-surface': '#E2E2E9',
-      'on-surface-variant': '#C4C6D0',
-      'outline-variant': '#44474F',
+      background: '#000000',
+      surface: '#000000',
+      'surface-container-low': '#08080A',
+      'surface-container': '#0E0E10',
+      'surface-container-high': '#161619',
+      'surface-container-highest': '#212125',
+      'on-surface': '#F2F2F5',
+      'on-surface-variant': '#B8B8C2',
+      'outline-variant': '#2C2C33',
     });
   });
 
@@ -79,8 +79,8 @@ describe('materialYou', () => {
     expect(green['primary-container']).not.toBe(blue['primary-container']);
     expect(green['secondary-container']).not.toBe(blue['secondary-container']);
     expect(green['surface-tint']).toBe(green.primary);
-    // Tonal surfaces stay in the same dark graphite family for any seed.
-    expect(green.surface).toBe('#111318');
-    expect(green['surface-container']).toBe('#1D2024');
+    // Tonal surfaces stay in the same pure black/charcoal family for any seed.
+    expect(green.surface).toBe('#000000');
+    expect(green['surface-container']).toBe('#0E0E10');
   });
 });

@@ -1218,18 +1218,18 @@ a {
   --md-sys-color-on-primary-container: #D8E2FF;
   --md-sys-color-secondary-container: #3E4759;
   --md-sys-color-on-secondary-container: #DAE2F9;
-  --md-sys-color-background: #111318;
-  --md-sys-color-surface: #111318;
-  --md-sys-color-on-surface: #E2E2E9;
-  --md-sys-color-on-surface-variant: #C4C6D0;
-  --md-sys-color-surface-container-lowest: #0C0E13;
-  --md-sys-color-surface-container-low: #191C20;
-  --md-sys-color-surface-container: #1D2024;
-  --md-sys-color-surface-container-high: #282A2F;
-  --md-sys-color-surface-container-highest: #33353A;
-  --md-sys-color-outline: #8E9099;
-  --md-sys-color-outline-variant: #44474F;
-  --md-sys-color-surface-variant: #44474F;
+  --md-sys-color-background: #000000;
+  --md-sys-color-surface: #000000;
+  --md-sys-color-on-surface: #F2F2F5;
+  --md-sys-color-on-surface-variant: #B8B8C2;
+  --md-sys-color-surface-container-lowest: #000000;
+  --md-sys-color-surface-container-low: #08080A;
+  --md-sys-color-surface-container: #0E0E10;
+  --md-sys-color-surface-container-high: #161619;
+  --md-sys-color-surface-container-highest: #212125;
+  --md-sys-color-outline: #6F6F78;
+  --md-sys-color-outline-variant: #2C2C33;
+  --md-sys-color-surface-variant: #2A2A30;
   --md-sys-color-surface-tint: #ADC6FF;
 }
 
@@ -1663,12 +1663,12 @@ html[data-theme] .hero::after {
 }
 
 html[data-theme='dark'] .hero {
-  background-color: #0c0e13;
+  background-color: #000000;
   background-image:
-    radial-gradient(520px 300px at 86% 46%, color-mix(in srgb, var(--station-accent, var(--md-sys-color-primary)) 23%, transparent), transparent 68%),
-    radial-gradient(420px 280px at 5% 0%, color-mix(in srgb, var(--md-sys-color-primary) 7%, transparent), transparent 70%),
-    linear-gradient(135deg, color-mix(in srgb, var(--md-sys-color-primary) 6%, #14161b) 0%, #101218 58%, #090a0d 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    radial-gradient(520px 300px at 86% 46%, color-mix(in srgb, var(--station-accent, var(--md-sys-color-primary)) 22%, transparent), transparent 68%),
+    radial-gradient(420px 280px at 5% 0%, color-mix(in srgb, var(--md-sys-color-primary) 4%, transparent), transparent 70%),
+    linear-gradient(135deg, #111113 0%, #08080a 58%, #000000 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
 }
 
 
@@ -2493,7 +2493,7 @@ html[data-theme] .textarea:focus {
 }
 
 html[data-theme] .select {
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23C4C6D0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m4 6 4 4 4-4'/></svg>");
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23B8B8C2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m4 6 4 4 4-4'/></svg>");
   background-repeat: no-repeat;
   background-position: right 14px center;
   background-size: 16px 16px;
