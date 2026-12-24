@@ -777,10 +777,9 @@ watch(
 .ov {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 14px;
-  /* Карточки остаются по высоте содержимого: растянутая карточка с пустым низом — это то самое
-     «пустое место», на которое жаловался обзор. */
-  align-items: start;
+  gap: 16px;
+  /* В одном ряду карточки одной высоты: четыре метрики выглядят как ровная сетка. */
+  align-items: stretch;
 }
 
 .ov > .ov-3 {
@@ -827,7 +826,7 @@ watch(
   gap: 8px;
   min-width: 0;
   margin: 4px 0 6px;
-  font-size: 19px;
+  font-size: 20px;
 }
 
 .wifi-card__ssid strong {
@@ -900,12 +899,12 @@ watch(
 }
 
 .quick-row__main strong {
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
 }
 
 .quick-row__main small {
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--muted);
 }
 

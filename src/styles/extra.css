@@ -29,23 +29,27 @@
 }
 
 .metric-chart .chart-grid {
-  stroke: var(--line);
+  stroke: var(--line-strong);
   stroke-width: 1;
-  stroke-dasharray: 3 5;
+  stroke-dasharray: 2 6;
+  opacity: 0.75;
 }
 
 .metric-chart .chart-axis {
   fill: var(--muted);
-  font-size: 10px;
-  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .chart-line {
   fill: none;
-  stroke-width: 2;
+  stroke-width: 2.75;
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, currentColor 45%, transparent));
 }
 
 .chart-line--primary {

@@ -9,7 +9,7 @@ const props = withDefaults(
     height?: number;
     tone?: 'primary' | 'green' | 'red' | 'violet';
   }>(),
-  { min: 0, max: 100, height: 44, tone: 'primary' },
+  { min: 0, max: 100, height: 52, tone: 'primary' },
 );
 
 const uid = `spark-${Math.random().toString(36).slice(2, 8)}`;
@@ -44,7 +44,8 @@ const geometry = computed(() => {
   const area = `M${present[0].x.toFixed(1)} ${height} ${present
     .map((point) => `L${point.x.toFixed(1)} ${point.y.toFixed(1)}`)
     .join(' ')} L${present[present.length - 1].x.toFixed(1)} ${height} Z`;
-  return { line, area, width, height };
+  const guides = [0.25, 0.5, 0.75].map((ratio) => height * ratio);
+  return { line, area, width, height, guides };
 });
 </script>
 
@@ -60,14 +61,24 @@ const geometry = computed(() => {
   >
     <defs>
       <linearGradient :id="uid" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="currentColor" stop-opacity="0.22" />
+        <stop offset="0%" stop-color="currentColor" stop-opacity="0.34" />
+        <stop offset="55%" stop-color="currentColor" stop-opacity="0.12" />
         <stop offset="100%" stop-color="currentColor" stop-opacity="0" />
       </linearGradient>
     </defs>
+    <g class="guides">
+      <line v-for="y in geometry.guides" :key="y" x1="0" :x2="geometry.width" :y1="y" :y2="y" />
+    </g>
     <path class="area" :d="geometry.area" :fill="`url(#${uid})`" />
+    <path class="line-glow" :d="geometry.line" />
     <path class="line" :d="geometry.line" />
   </svg>
   <svg v-else class="spark" viewBox="0 0 140 40" preserveAspectRatio="none" :style="{ height: `${height}px` }" aria-hidden="true">
-    <path class="line" d="M0 30 L140 30" opacity="0.25" />
+    <g class="guides">
+      <line x1="0" x2="140" y1="10" y2="10" />
+      <line x1="0" x2="140" y1="20" y2="20" />
+      <line x1="0" x2="140" y1="30" y2="30" />
+    </g>
+    <path class="line" d="M0 30 L140 30" opacity="0.4" />
   </svg>
 </template>
