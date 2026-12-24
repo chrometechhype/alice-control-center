@@ -61,8 +61,8 @@ const geometry = computed(() => {
   >
     <defs>
       <linearGradient :id="uid" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="currentColor" stop-opacity="0.34" />
-        <stop offset="55%" stop-color="currentColor" stop-opacity="0.12" />
+        <stop offset="0%" stop-color="currentColor" stop-opacity="0.24" />
+        <stop offset="55%" stop-color="currentColor" stop-opacity="0.08" />
         <stop offset="100%" stop-color="currentColor" stop-opacity="0" />
       </linearGradient>
     </defs>

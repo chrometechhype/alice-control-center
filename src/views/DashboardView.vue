@@ -749,8 +749,8 @@ watch(
   align-items: center;
   gap: 6px 18px;
   padding: 8px 14px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 46%, transparent);
+  border-radius: var(--md-shape-lg, 16px);
   background: var(--surface-2);
   color: var(--muted);
   font-size: 12.5px;

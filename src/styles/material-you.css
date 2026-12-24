@@ -2326,3 +2326,125 @@ body {
     padding: 10px 14px;
   }
 }
+
+/* ==========================================================================
+   Final polish: calmer charts, lighter hero ring, bigger station, tidier nav
+   ========================================================================== */
+
+/* Values are the hero of every metric card; chart glow steps back. */
+.stat-value {
+  font-size: clamp(38px, 2.7vw, 46px);
+  font-weight: 740;
+  letter-spacing: -0.05em;
+  line-height: 0.98;
+}
+
+.stat-label {
+  font-weight: 620;
+  letter-spacing: 0.08em;
+}
+
+.spark path.line-glow {
+  stroke-width: 5.5;
+  opacity: 0.065;
+  filter: blur(2px);
+}
+
+.spark path.line {
+  stroke-width: 2.3;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, currentColor 26%, transparent));
+}
+
+/* Hero: larger device, thin halo ring and soft accent bloom instead of a heavy band. */
+.hero .hero-art .device-portrait {
+  width: clamp(210px, 17.5vw, 260px);
+}
+
+[data-theme='dark'] .hero::after {
+  right: 4%;
+  width: clamp(250px, 20vw, 318px);
+  height: clamp(250px, 20vw, 318px);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 34%, transparent);
+  box-shadow:
+    0 0 0 10px color-mix(in srgb, var(--md-sys-color-primary) 2.5%, transparent),
+    0 0 0 11px color-mix(in srgb, var(--md-sys-color-primary) 9%, transparent),
+    0 0 64px color-mix(in srgb, var(--md-sys-color-primary) 15%, transparent),
+    inset 0 0 84px color-mix(in srgb, var(--md-sys-color-primary) 6%, transparent);
+}
+
+[data-theme='dark'] .hero .hero-art .dp-image {
+  filter:
+    saturate(1.07)
+    contrast(1.05)
+    drop-shadow(0 24px 28px rgba(0, 0, 0, 0.46))
+    drop-shadow(0 0 26px color-mix(in srgb, var(--dp-accent) 30%, transparent));
+}
+
+/* Sidebar: brighter labels, aligned icons, cleaner active row. */
+[data-theme='dark'] .nav-group {
+  color: color-mix(in srgb, var(--md-sys-color-on-surface-variant) 68%, var(--md-sys-color-on-surface));
+}
+
+[data-theme='dark'] .nav-link {
+  color: color-mix(in srgb, var(--md-sys-color-on-surface-variant) 72%, var(--md-sys-color-on-surface));
+}
+
+[data-theme='dark'] .nav-link:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent);
+  color: var(--md-sys-color-on-surface);
+}
+
+.nav-link {
+  padding-left: 16px;
+}
+
+.nav-link > svg {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+}
+
+.nav-link.router-link-active::before {
+  left: 7px;
+  width: 3px;
+  height: 15px;
+  box-shadow: 0 0 6px color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent);
+}
+
+[data-theme='dark'] .nav-link.router-link-active {
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--md-sys-color-primary) 19%, var(--md-sys-color-surface-container-high)) 0%, color-mix(in srgb, var(--md-sys-color-primary) 8%, var(--md-sys-color-surface-container-high)) 68%, color-mix(in srgb, var(--md-sys-color-primary) 4%, var(--md-sys-color-surface-container-high)) 100%);
+  color: color-mix(in srgb, var(--md-sys-color-primary) 68%, #ffffff);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 25%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 4px 14px -12px color-mix(in srgb, var(--md-sys-color-primary) 60%, transparent);
+}
+
+[data-theme='dark'] .nav-link.router-link-active svg {
+  color: color-mix(in srgb, var(--md-sys-color-primary) 72%, #ffffff);
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent));
+}
+
+/* Consistent card grid rhythm on the dashboard. */
+.ov {
+  gap: 16px;
+}
+
+.ov > .card {
+  height: 100%;
+}
+
+.page > .ov {
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .hero .hero-art .device-portrait {
+    width: min(190px, 50vw);
+  }
+
+  .stat-value {
+    font-size: 38px;
+  }
+}

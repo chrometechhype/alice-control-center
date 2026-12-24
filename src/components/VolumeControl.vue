@@ -119,7 +119,7 @@ const icon = computed(() => {
 
 .volume__level {
   font-style: normal;
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: var(--text-soft);
   white-space: nowrap;
 }

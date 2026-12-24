@@ -298,8 +298,8 @@ export function schemeToCssVars(scheme: MaterialScheme): Record<string, string> 
   vars['--surface-3'] = role('surface-container-high');
   vars['--surface-4'] = role('surface-container-highest');
   vars['--text'] = role('on-surface');
-  vars['--text-soft'] = role('on-surface-variant');
-  vars['--muted'] = role('on-surface-variant');
+  vars['--text-soft'] = 'color-mix(in srgb, var(--md-sys-color-on-surface-variant) 82%, var(--md-sys-color-on-surface))';
+  vars['--muted'] = 'color-mix(in srgb, var(--md-sys-color-on-surface-variant) 78%, var(--md-sys-color-on-surface))';
   vars['--line'] = role('outline-variant');
   vars['--line-strong'] = role('outline');
 

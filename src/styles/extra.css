@@ -45,11 +45,11 @@
 
 .chart-line {
   fill: none;
-  stroke-width: 2.75;
+  stroke-width: 2.6;
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
-  filter: drop-shadow(0 0 5px color-mix(in srgb, currentColor 45%, transparent));
+  filter: drop-shadow(0 0 3px color-mix(in srgb, currentColor 24%, transparent));
 }
 
 .chart-line--primary {
