@@ -4,6 +4,7 @@ import { router } from './router';
 import './styles/main.css';
 import './styles/extra.css';
 import './styles/expressive.css';
+import './styles/material-you.css';
 
 const RIPPLE_TARGET =
   '.btn, .nav-link, .tab, .action-tile, .category-item, .seg, .preset, .scene-card';

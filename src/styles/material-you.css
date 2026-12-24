@@ -1,0 +1,1185 @@
+/* Material You (Material 3) layer.
+ *
+ * Colours come from src/lib/materialYou.ts, which builds tonal palettes from the station
+ * accent seed and writes --md-sys-color-* variables on <html> for the active light/dark
+ * scheme. This file maps the panel's components onto those roles, shapes and motion.
+ */
+
+:root {
+  /* Shape scale */
+  --md-shape-xs: 4px;
+  --md-shape-sm: 8px;
+  --md-shape-md: 12px;
+  --md-shape-lg: 16px;
+  --md-shape-xl: 28px;
+  --md-shape-full: 999px;
+
+  /* Motion */
+  --md-motion-fast: 150ms;
+  --md-motion-standard: 300ms;
+  --md-motion-slow: 450ms;
+  --md-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --md-ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --md-ease-spring: cubic-bezier(0.34, 1.3, 0.64, 1);
+
+  /* Elevation */
+  --md-elevation-1: 0 1px 2px rgba(0, 0, 0, 0.1), 0 1px 3px 1px rgba(0, 0, 0, 0.06);
+  --md-elevation-2: 0 1px 2px rgba(0, 0, 0, 0.12), 0 2px 6px 2px rgba(0, 0, 0, 0.08);
+  --md-elevation-3: 0 4px 8px 3px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.12);
+  --md-elevation-4: 0 6px 10px 4px rgba(0, 0, 0, 0.1), 0 2px 3px rgba(0, 0, 0, 0.14);
+
+  --radius-xs: 12px;
+  --radius-sm: 16px;
+  --radius: 20px;
+  --radius-lg: 28px;
+
+  --state-hover: 0.08;
+  --state-press: 0.12;
+}
+
+[data-theme='dark'] {
+  --md-elevation-1: 0 1px 3px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --md-elevation-2: 0 2px 6px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --md-elevation-3: 0 4px 12px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.35);
+  --md-elevation-4: 0 8px 20px rgba(0, 0, 0, 0.6), 0 2px 4px rgba(0, 0, 0, 0.4);
+}
+
+html,
+body {
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+}
+
+body {
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+  letter-spacing: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[data-theme='dark'] body {
+  background: var(--md-sys-color-surface);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  letter-spacing: -0.015em;
+}
+
+::selection {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+a {
+  color: var(--md-sys-color-primary);
+}
+
+:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--md-sys-color-primary) 70%, transparent);
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-color: var(--md-sys-color-outline-variant) transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--md-sys-color-outline-variant);
+  border-radius: var(--md-shape-full);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* ---------- Shell: navigation drawer + top app bar ---------- */
+
+.shell {
+  padding: 12px;
+  gap: 12px;
+}
+
+.sidebar {
+  background: var(--md-sys-color-surface-container-low);
+  border: none;
+  border-radius: var(--md-shape-xl);
+  box-shadow: none;
+  padding: 16px 12px 14px;
+  gap: 14px;
+}
+
+.brand {
+  padding: 4px 8px 10px;
+  gap: 12px;
+}
+
+.brand-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--md-shape-lg);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  box-shadow: none;
+}
+
+.brand-mark::after {
+  display: none;
+}
+
+.brand-mark svg {
+  color: currentColor;
+}
+
+.brand:hover .brand-mark {
+  transform: none;
+}
+
+.brand-name {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+
+.brand-sub {
+  font-size: 11px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.device-mini {
+  background: var(--md-sys-color-surface-container);
+  border-radius: var(--md-shape-lg);
+  padding: 12px;
+  transition: background-color var(--md-motion-fast) var(--md-ease-standard);
+}
+
+.device-mini:hover {
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.device-mini__name {
+  font-weight: 600;
+}
+
+.nav {
+  gap: 2px;
+}
+
+.nav-group {
+  padding: 12px 16px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.nav-link {
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: var(--md-shape-full);
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface-variant);
+  background: transparent;
+  transition:
+    background-color var(--md-motion-fast) var(--md-ease-standard),
+    color var(--md-motion-fast) var(--md-ease-standard);
+}
+
+.nav-link:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  color: var(--md-sys-color-on-surface);
+}
+
+.nav-link.router-link-active {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-weight: 600;
+}
+
+.nav-link.router-link-active svg {
+  animation: none;
+}
+
+.nav-link:active {
+  transform: none;
+}
+
+.nav-badge {
+  background: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface);
+}
+
+.sidebar-foot {
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.topbar {
+  background: var(--md-sys-color-surface-container-low);
+  border: none;
+  border-radius: var(--md-shape-xl);
+  box-shadow: none;
+  min-height: 64px;
+  padding: 8px 12px 8px 16px;
+}
+
+.topbar-title__page {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.topbar-title__device {
+  font-size: 11px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.sidebar-scrim {
+  background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
+}
+
+/* ---------- Page typography ---------- */
+
+.page {
+  gap: 16px;
+  padding: 14px 12px 48px;
+}
+
+.page-head h1 {
+  font-size: clamp(26px, 3vw, 32px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--md-sys-color-on-surface);
+}
+
+.page-head p {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.eyebrow,
+.section-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* ---------- Cards ---------- */
+
+.card {
+  background: var(--md-sys-color-surface-container-low);
+  border: none;
+  border-radius: var(--md-shape-lg);
+  box-shadow: none;
+  padding: 20px;
+  transition:
+    background-color var(--md-motion-standard) var(--md-ease-standard),
+    box-shadow var(--md-motion-standard) var(--md-ease-standard);
+}
+
+.card:hover {
+  box-shadow: var(--md-elevation-1);
+}
+
+.card--soft {
+  background: var(--md-sys-color-surface-container);
+  box-shadow: none;
+}
+
+.card-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  gap: 8px;
+}
+
+.card-title svg {
+  color: var(--md-sys-color-primary);
+}
+
+.card-sub {
+  font-size: 12px;
+  color: var(--md-sys-color-on-surface-variant);
+  margin-top: 4px;
+}
+
+/* ---------- Hero: a large tonal container ---------- */
+
+.hero {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  border: none;
+  border-radius: var(--md-shape-xl);
+  padding: 32px 36px;
+  min-height: 212px;
+  box-shadow: none;
+  transition: background-color var(--md-motion-slow) var(--md-ease-standard);
+}
+
+[data-theme='dark'] .hero {
+  background: var(--md-sys-color-primary-container);
+  border: none;
+}
+
+.hero::before,
+.hero::after {
+  display: none;
+}
+
+.hero h2 {
+  color: var(--md-sys-color-on-primary-container);
+  font-size: clamp(38px, 4.6vw, 56px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.hero-model {
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.hero-model .hero-model__raw {
+  background: color-mix(in srgb, var(--md-sys-color-on-primary-container) 12%, transparent);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.hero-desc {
+  color: color-mix(in srgb, var(--md-sys-color-on-primary-container) 86%, transparent);
+}
+
+.hero .muted {
+  color: color-mix(in srgb, var(--md-sys-color-on-primary-container) 76%, transparent);
+}
+
+.hero .btn:not(.btn--primary):not(.btn--soft) {
+  color: var(--md-sys-color-on-primary-container);
+  border-color: color-mix(in srgb, var(--md-sys-color-on-primary-container) 34%, transparent);
+}
+
+.hero .btn:not(.btn--primary):not(.btn--soft):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-on-primary-container) 10%, transparent);
+}
+
+.hero .pill {
+  background: color-mix(in srgb, var(--md-sys-color-on-primary-container) 12%, transparent);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+/* ---------- Chips / pills ---------- */
+
+.pill {
+  min-height: 26px;
+  padding: 3px 10px;
+  border: none;
+  border-radius: var(--md-shape-sm);
+  background: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 11.5px;
+  font-weight: 600;
+  gap: 6px;
+  transition:
+    background-color var(--md-motion-fast) var(--md-ease-standard),
+    color var(--md-motion-fast) var(--md-ease-standard);
+}
+
+.pill--ok {
+  background: var(--md-sys-color-green-soft);
+  color: var(--md-sys-color-green);
+}
+
+.pill--warn {
+  background: var(--md-sys-color-yellow-soft);
+  color: var(--md-sys-color-yellow);
+}
+
+.pill--error {
+  background: var(--md-sys-color-red-soft);
+  color: var(--md-sys-color-red);
+}
+
+.pill--primary {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.pill--muted {
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  height: 40px;
+  padding: 0 20px;
+  border-radius: var(--md-shape-full);
+  border: 1px solid var(--md-sys-color-outline);
+  background: transparent;
+  color: var(--md-sys-color-primary);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  box-shadow: none;
+  transition:
+    background-color var(--md-motion-fast) var(--md-ease-standard),
+    border-color var(--md-motion-fast) var(--md-ease-standard),
+    color var(--md-motion-fast) var(--md-ease-standard),
+    box-shadow var(--md-motion-fast) var(--md-ease-standard),
+    transform var(--md-motion-fast) var(--md-ease-spring);
+}
+
+.btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
+  border-color: var(--md-sys-color-primary);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent);
+}
+
+.btn:disabled {
+  opacity: 0.38;
+}
+
+.btn--primary {
+  background: var(--md-sys-color-primary);
+  border-color: transparent;
+  color: var(--md-sys-color-on-primary);
+  box-shadow: none;
+}
+
+.btn--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 88%, var(--md-sys-color-on-primary));
+  border-color: transparent;
+  box-shadow: var(--md-elevation-1);
+}
+
+.btn--primary:active:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 84%, var(--md-sys-color-on-primary));
+}
+
+.btn--soft {
+  background: var(--md-sys-color-secondary-container);
+  border-color: transparent;
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.btn--soft:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-secondary-container) 88%, var(--md-sys-color-on-secondary-container));
+  border-color: transparent;
+}
+
+.btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--md-sys-color-primary);
+}
+
+.btn--ghost:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
+  border-color: transparent;
+}
+
+.btn--danger {
+  background: var(--md-sys-color-error-container);
+  border-color: transparent;
+  color: var(--md-sys-color-on-error-container);
+}
+
+.btn--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-error-container) 86%, var(--md-sys-color-on-error-container));
+  border-color: transparent;
+}
+
+.btn--icon {
+  width: 40px;
+  padding: 0;
+  border-radius: var(--md-shape-full);
+}
+
+.btn--sm {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.btn--icon.btn--sm {
+  width: 34px;
+}
+
+.btn--lg {
+  height: 48px;
+  padding: 0 24px;
+  font-size: 14px;
+}
+
+/* ---------- Text fields ---------- */
+
+.input,
+.select,
+.textarea {
+  background: var(--md-sys-color-surface-container-highest);
+  border: none;
+  border-bottom: 1px solid var(--md-sys-color-on-surface-variant);
+  border-radius: var(--md-shape-md) var(--md-shape-md) var(--md-shape-xs) var(--md-shape-xs);
+  padding: 11px 14px;
+  font-size: 13px;
+  color: var(--md-sys-color-on-surface);
+  transition:
+    background-color var(--md-motion-fast) var(--md-ease-standard),
+    border-color var(--md-motion-fast) var(--md-ease-standard),
+    box-shadow var(--md-motion-fast) var(--md-ease-standard);
+}
+
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--md-sys-color-on-surface-variant);
+  opacity: 0.8;
+}
+
+.input:hover:not(:disabled),
+.select:hover:not(:disabled),
+.textarea:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, var(--md-sys-color-surface-container-highest));
+}
+
+.input:focus,
+.select:focus,
+.textarea:focus {
+  outline: none;
+  background: var(--md-sys-color-surface-container-highest);
+  border-bottom-color: var(--md-sys-color-primary);
+  box-shadow: inset 0 -1px 0 var(--md-sys-color-primary);
+}
+
+.field > label,
+.field-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* ---------- Switch (M3) ---------- */
+
+.switch {
+  width: 52px;
+  height: 32px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-surface-container-highest);
+  border: 2px solid var(--md-sys-color-outline);
+  box-shadow: none;
+  transition:
+    background-color var(--md-motion-standard) var(--md-ease-emphasized),
+    border-color var(--md-motion-standard) var(--md-ease-emphasized);
+}
+
+.switch::after {
+  top: 50%;
+  left: 6px;
+  width: 16px;
+  height: 16px;
+  background: var(--md-sys-color-outline);
+  box-shadow: none;
+  transform: translateY(-50%);
+  transition:
+    transform var(--md-motion-standard) var(--md-ease-emphasized),
+    width var(--md-motion-standard) var(--md-ease-emphasized),
+    height var(--md-motion-standard) var(--md-ease-emphasized),
+    background-color var(--md-motion-fast) var(--md-ease-standard),
+    left var(--md-motion-standard) var(--md-ease-emphasized);
+}
+
+.switch.on {
+  background: var(--md-sys-color-primary);
+  border-color: var(--md-sys-color-primary);
+  box-shadow: none;
+}
+
+.switch.on::after {
+  left: 6px;
+  width: 24px;
+  height: 24px;
+  top: 50%;
+  transform: translate(16px, -50%);
+  background: var(--md-sys-color-on-primary);
+}
+
+/* ---------- Segmented buttons ---------- */
+
+.segmented {
+  background: var(--md-sys-color-surface-container);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--md-shape-full);
+}
+
+.seg {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--md-shape-full);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.seg:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  color: var(--md-sys-color-on-surface);
+}
+
+.seg.active {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-weight: 600;
+}
+
+.seg:active:not(:disabled) {
+  transform: none;
+}
+
+/* ---------- Tabs ---------- */
+
+.tabs {
+  background: var(--md-sys-color-surface-container);
+  border-radius: var(--md-shape-full);
+  padding: 4px;
+}
+
+.tab {
+  border-radius: var(--md-shape-full);
+  padding: 8px 16px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-weight: 500;
+}
+
+.tab:hover {
+  color: var(--md-sys-color-on-surface);
+}
+
+.tab.active {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-weight: 600;
+}
+
+/* ---------- Lists, tables, progress ---------- */
+
+.list-row,
+.sound-row,
+.bt-device,
+.event-row {
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.list-row:hover,
+.sound-row:hover,
+.bt-device:hover,
+.event-row:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 6%, var(--md-sys-color-surface-container-low));
+}
+
+.list-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.table th {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.table th,
+.table td,
+.file-table td {
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.table tbody tr:hover,
+.file-table tr:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 6%, transparent);
+}
+
+.kv-row {
+  border-bottom: 1px dashed var(--md-sys-color-outline-variant);
+}
+
+.bar {
+  height: 6px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-surface-container-highest);
+}
+
+.bar > span {
+  background: var(--md-sys-color-primary);
+  transition: width 500ms var(--md-ease-emphasized);
+}
+
+/* ---------- Dashboard action tiles ---------- */
+
+.audio-box {
+  background: var(--md-sys-color-surface-container);
+  border-radius: var(--md-shape-lg);
+  padding: 12px 16px;
+}
+
+.action-tile {
+  background: var(--md-sys-color-surface-container-high);
+  border-radius: var(--md-shape-lg);
+  padding: 14px;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+  transition:
+    background-color var(--md-motion-fast) var(--md-ease-standard),
+    transform var(--md-motion-standard) var(--md-ease-emphasized);
+}
+
+.action-tile:hover {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  transform: translateY(-2px);
+  box-shadow: var(--md-elevation-1);
+}
+
+.action-tile svg {
+  border-radius: var(--md-shape-md);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.action-tile:hover svg {
+  transform: none;
+  background: color-mix(in srgb, var(--md-sys-color-on-secondary-container) 12%, transparent);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.action-tile small {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.action-tile:hover small {
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+/* ---------- Sliders ---------- */
+
+.range,
+.fps-range {
+  accent-color: var(--md-sys-color-primary);
+}
+
+.range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-surface-container-highest);
+}
+
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  border-radius: 50%;
+  border: none;
+  background: var(--md-sys-color-primary);
+  box-shadow: none;
+}
+
+.range::-moz-range-track {
+  height: 4px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-surface-container-highest);
+}
+
+.range::-moz-range-progress {
+  height: 4px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-primary);
+}
+
+.range::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: var(--md-sys-color-primary);
+}
+
+/* ---------- Station look swatches ---------- */
+
+.look__preview {
+  border-radius: var(--md-shape-xl);
+  background: var(--md-sys-color-surface-container);
+}
+
+.look__label {
+  letter-spacing: 0.03em;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.look__swatch.active {
+  box-shadow:
+    0 0 0 3px var(--md-sys-color-surface),
+    0 0 0 5px var(--md-sys-color-primary);
+}
+
+/* ---------- Dialogs, alerts, toasts ---------- */
+
+.modal-backdrop {
+  background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
+}
+
+.modal {
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  border: none;
+  border-radius: var(--md-shape-xl);
+  padding: 24px;
+  box-shadow: var(--md-elevation-3);
+}
+
+.modal-head h3 {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.modal-head p {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.alert {
+  border: none;
+  border-radius: var(--md-shape-md);
+  padding: 12px 14px;
+  font-size: 12.5px;
+}
+
+.alert--warn {
+  background: var(--md-sys-color-yellow-soft);
+  color: var(--md-sys-color-yellow);
+}
+
+.alert--info {
+  background: var(--md-sys-color-blue-soft);
+  color: var(--md-sys-color-blue);
+}
+
+.alert--error {
+  background: var(--md-sys-color-red-soft);
+  color: var(--md-sys-color-red);
+}
+
+.alert--success {
+  background: var(--md-sys-color-green-soft);
+  color: var(--md-sys-color-green);
+}
+
+.empty-icon {
+  border-radius: var(--md-shape-lg);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.toast {
+  background: var(--md-sys-color-inverse-surface);
+  color: var(--md-sys-color-inverse-on-surface);
+  border: none;
+  border-radius: var(--md-shape-md);
+  box-shadow: var(--md-elevation-3);
+  padding: 12px 16px;
+}
+
+.toast--ok svg {
+  color: var(--md-sys-color-green);
+}
+
+.toast--error svg {
+  color: var(--md-sys-color-error);
+}
+
+.toast-close {
+  color: var(--md-sys-color-inverse-on-surface);
+}
+
+/* ---------- Auth / setup / welcome ---------- */
+
+.centered {
+  background: var(--md-sys-color-surface);
+}
+
+.auth-card {
+  background: var(--md-sys-color-surface-container-high);
+  border: none;
+  border-radius: var(--md-shape-xl);
+  box-shadow: var(--md-elevation-2);
+}
+
+.steps {
+  gap: 8px;
+}
+
+.step {
+  background: var(--md-sys-color-surface-container);
+  border-radius: var(--md-shape-full);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.step-num {
+  background: var(--md-sys-color-surface-container-highest);
+}
+
+.step.active {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.step.active .step-num {
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+}
+
+.step.done {
+  background: var(--md-sys-color-green-soft);
+  color: var(--md-sys-color-green);
+}
+
+.step.done .step-num {
+  background: var(--md-sys-color-green);
+  color: var(--md-sys-color-surface);
+}
+
+.setup-device {
+  border-radius: var(--md-shape-lg);
+  background: var(--md-sys-color-surface-container);
+}
+
+.welcome-device,
+.welcome-connect,
+.welcome-look,
+.welcome-hero {
+  background: var(--md-sys-color-surface-container);
+  border-radius: var(--md-shape-xl);
+}
+
+.welcome-hero {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.welcome-hero__glow {
+  display: none;
+}
+
+.welcome-hero__text h2 {
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.welcome-hero__text p {
+  color: color-mix(in srgb, var(--md-sys-color-on-primary-container) 86%, transparent);
+}
+
+.welcome-hero .pill {
+  background: color-mix(in srgb, var(--md-sys-color-on-primary-container) 12%, transparent);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.welcome-connect__icon {
+  border-radius: var(--md-shape-md);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.welcome-points span {
+  border: none;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-weight: 600;
+}
+
+.welcome-progress__dot {
+  background: var(--md-sys-color-surface-container-high);
+  border: none;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.welcome-progress__dot.active {
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+}
+
+.welcome-progress__dot.done {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.welcome-progress__line {
+  background: var(--md-sys-color-outline-variant);
+}
+
+.welcome-progress__line.done {
+  background: var(--md-sys-color-primary);
+}
+
+.tg-card {
+  background: var(--md-sys-color-surface-container-low);
+  border: none;
+  border-radius: var(--md-shape-lg);
+}
+
+.tg-card:hover {
+  background: var(--md-sys-color-surface-container-high);
+  border: none;
+}
+
+.tg-avatar {
+  box-shadow:
+    0 0 0 3px var(--md-sys-color-surface-container-low),
+    0 0 0 5px var(--md-sys-color-primary);
+}
+
+.tg-action {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+/* ---------- Updates, social, misc ---------- */
+
+.update-banner {
+  background: var(--md-sys-color-surface-container-high);
+  border: none;
+  border-radius: var(--md-shape-lg);
+  box-shadow: none;
+}
+
+.update-banner--busy {
+  border: none;
+}
+
+.update-banner__icon {
+  border-radius: var(--md-shape-md);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.update-error {
+  background: var(--md-sys-color-yellow-soft);
+  color: var(--md-sys-color-yellow);
+  border-radius: var(--md-shape-md);
+}
+
+.update-notes {
+  border: none;
+  border-radius: var(--md-shape-md);
+  background: var(--md-sys-color-surface-container);
+}
+
+.settings-social {
+  border-top-color: var(--md-sys-color-outline-variant);
+}
+
+.welcome-social {
+  border: none;
+  border-radius: var(--md-shape-md);
+  background: var(--md-sys-color-surface-container);
+}
+
+.preset-row {
+  background: var(--md-sys-color-surface-container);
+  border-radius: var(--md-shape-md);
+}
+
+.fps-value {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.console {
+  background: var(--md-sys-color-inverse-surface);
+  color: var(--md-sys-color-inverse-on-surface);
+  border: none;
+  border-radius: var(--md-shape-lg);
+}
+
+.console .ok {
+  color: var(--md-sys-color-green);
+}
+
+.console .err {
+  color: var(--md-sys-color-error);
+}
+
+/* ---------- Motion: respect reduced motion everywhere ---------- */
+
+.preset,
+.scene-card,
+.category-item {
+  transition:
+    background-color var(--md-motion-fast) var(--md-ease-standard),
+    color var(--md-motion-fast) var(--md-ease-standard),
+    transform var(--md-motion-standard) var(--md-ease-emphasized);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- Responsive tweaks ---------- */
+
+@media (max-width: 980px) {
+  .shell {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .sidebar {
+    border-radius: var(--md-shape-xl);
+    background: var(--md-sys-color-surface-container-low);
+  }
+
+  .topbar {
+    border-radius: var(--md-shape-xl);
+    background: var(--md-sys-color-surface-container-low);
+    min-height: 60px;
+  }
+
+  .page {
+    padding: 10px 8px 40px;
+  }
+}
+
+@media (max-width: 720px) {
+  .hero {
+    background: var(--md-sys-color-primary-container);
+    border-radius: var(--md-shape-xl);
+    padding: 24px 20px;
+  }
+
+  .hero h2 {
+    font-size: 40px;
+  }
+
+  .card {
+    border-radius: var(--md-shape-lg);
+    padding: 16px;
+  }
+
+  .action-tile {
+    border-radius: var(--md-shape-lg);
+  }
+}

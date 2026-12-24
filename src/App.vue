@@ -6,6 +6,7 @@ import WelcomeDialog from './components/WelcomeDialog.vue';
 import NickGate from './components/NickGate.vue';
 import LoginView from './views/LoginView.vue';
 import { detectDeviceVisual, LITE2_COLORS, stationLook } from './lib/deviceVisual';
+import { applyMaterialScheme, buildMaterialScheme } from './lib/materialYou';
 import { nick } from './lib/nick';
 import { initStore, store } from './lib/store';
 
@@ -15,13 +16,21 @@ const accent = computed(() => {
   return LITE2_COLORS.find((item) => item.id === stationLook.value.color)?.hex ?? visual.value.accent;
 });
 
-watchEffect(() => {
-  if (typeof document === 'undefined') return;
-  const root = document.documentElement;
-  root.setAttribute('data-station-accent', visual.value.kind);
-  root.style.setProperty('--station-accent', accent.value);
-  root.style.setProperty('--station-accent-soft', visual.value.accentSoft);
-});
+watchEffect(
+  () => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const dark = store.theme === 'dark';
+    root.setAttribute('data-station-accent', visual.value.kind);
+    root.style.setProperty('--station-accent', accent.value);
+    root.style.setProperty('--station-accent-soft', visual.value.accentSoft);
+    // Material You: derive every colour role from the station accent seed.
+    const scheme = buildMaterialScheme(accent.value, dark);
+    applyMaterialScheme(root, scheme);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', scheme.roles.surface);
+  },
+  { flush: 'post' },
+);
 
 onMounted(() => {
   void initStore();
