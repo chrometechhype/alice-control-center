@@ -1662,6 +1662,16 @@ html[data-theme] .hero::after {
   display: none !important;
 }
 
+html[data-theme='dark'] .hero {
+  background-color: #0c0e13;
+  background-image:
+    radial-gradient(520px 300px at 86% 46%, color-mix(in srgb, var(--station-accent, var(--md-sys-color-primary)) 23%, transparent), transparent 68%),
+    radial-gradient(420px 280px at 5% 0%, color-mix(in srgb, var(--md-sys-color-primary) 7%, transparent), transparent 70%),
+    linear-gradient(135deg, color-mix(in srgb, var(--md-sys-color-primary) 6%, #14161b) 0%, #101218 58%, #090a0d 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+
 html[data-theme] .hero-main {
   position: relative;
   z-index: 1;
