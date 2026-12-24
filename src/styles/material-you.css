@@ -1375,3 +1375,102 @@ a {
 .action-tile:focus-visible {
   outline-offset: 2px;
 }
+
+/* ---------- Dark hero: deep tinted surface with an accent bloom ---------- */
+
+[data-theme='dark'] .hero {
+  background:
+    radial-gradient(58% 120% at 86% 52%, color-mix(in srgb, var(--station-accent, var(--md-sys-color-primary)) 26%, transparent), transparent 68%),
+    radial-gradient(42% 90% at 8% 0%, color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent), transparent 70%),
+    linear-gradient(135deg, color-mix(in srgb, var(--md-sys-color-primary-container) 46%, var(--md-sys-color-surface-container-low)) 0%, var(--md-sys-color-surface-container-low) 68%);
+  color: var(--md-sys-color-on-surface);
+  border-color: color-mix(in srgb, var(--md-sys-color-primary) 20%, var(--md-sys-color-outline-variant));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 24px 48px -32px color-mix(in srgb, var(--station-accent, var(--md-sys-color-primary)) 70%, transparent);
+}
+
+[data-theme='dark'] .hero h2 {
+  color: var(--md-sys-color-on-surface);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+}
+
+[data-theme='dark'] .hero-model {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+[data-theme='dark'] .hero-model .hero-model__raw {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 14%, var(--md-sys-color-surface-container-high));
+  color: var(--md-sys-color-on-surface);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent);
+}
+
+[data-theme='dark'] .hero-desc {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+[data-theme='dark'] .hero .muted {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+[data-theme='dark'] .hero .pill {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent);
+  color: var(--md-sys-color-on-surface);
+  border-color: color-mix(in srgb, var(--md-sys-color-primary) 24%, transparent);
+}
+
+[data-theme='dark'] .hero .btn--soft {
+  background-color: var(--md-sys-color-primary);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 62%);
+  border-color: transparent;
+  color: var(--md-sys-color-on-primary);
+  box-shadow:
+    0 6px 18px -8px color-mix(in srgb, var(--md-sys-color-primary) 55%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+[data-theme='dark'] .hero .btn--soft:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--md-sys-color-primary) 88%, #ffffff);
+}
+
+[data-theme='dark'] .hero .btn:not(.btn--primary):not(.btn--soft) {
+  color: var(--md-sys-color-on-surface);
+  border-color: color-mix(in srgb, var(--md-sys-color-on-surface) 26%, transparent);
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 5%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+[data-theme='dark'] .hero .btn:not(.btn--primary):not(.btn--soft):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 11%, transparent);
+  border-color: color-mix(in srgb, var(--md-sys-color-on-surface) 36%, transparent);
+}
+
+/* ---------- Dark navigation: accent-tinted active indicator instead of muddy grey ---------- */
+
+[data-theme='dark'] .nav-link.router-link-active {
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--md-sys-color-primary) 24%, var(--md-sys-color-surface-container-high)), color-mix(in srgb, var(--md-sys-color-primary) 12%, var(--md-sys-color-surface-container-high)));
+  color: color-mix(in srgb, var(--md-sys-color-primary) 88%, #ffffff);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 24%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+[data-theme='dark'] .brand-mark {
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--md-sys-color-primary) 36%, var(--md-sys-color-primary-container)), var(--md-sys-color-primary-container));
+  color: color-mix(in srgb, var(--md-sys-color-primary) 86%, #ffffff);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent),
+    0 8px 20px -12px color-mix(in srgb, var(--md-sys-color-primary) 60%, transparent);
+}
+
+[data-theme='dark'] .stat .stat-top .pill {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 20%, var(--md-sys-color-surface-container-high));
+  color: color-mix(in srgb, var(--md-sys-color-primary) 86%, #ffffff);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent);
+}
+
+[data-theme='dark'] .device-portrait .dp-halo {
+  opacity: 0.85;
+}
