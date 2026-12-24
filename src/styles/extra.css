@@ -23,21 +23,21 @@
 
 .metric-chart {
   width: 100%;
-  height: 216px;
+  height: 200px;
   display: block;
   overflow: visible;
 }
 
 .metric-chart .chart-grid {
-  stroke: var(--line-strong);
+  stroke: var(--md-sys-color-outline-variant);
   stroke-width: 1;
   stroke-dasharray: 2 6;
-  opacity: 0.75;
+  opacity: 0.42;
 }
 
 .metric-chart .chart-axis {
-  fill: var(--muted);
-  font-size: 11px;
+  fill: var(--md-sys-color-on-surface-variant);
+  font-size: 11.5px;
   font-weight: 500;
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
@@ -45,28 +45,28 @@
 
 .chart-line {
   fill: none;
-  stroke-width: 2.6;
+  stroke-width: 2.25;
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
-  filter: drop-shadow(0 0 3px color-mix(in srgb, currentColor 24%, transparent));
+  filter: none;
 }
 
 .chart-line--primary {
-  stroke: var(--primary);
+  stroke: var(--md-sys-color-primary);
 }
 
 .chart-line--violet {
-  stroke: var(--violet);
+  stroke: var(--md-sys-color-violet);
 }
 
 .chart-legend {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
   flex-wrap: wrap;
-  font-size: 11px;
-  color: var(--muted);
+  font-size: 12.5px;
+  color: var(--md-sys-color-on-surface-variant);
 }
 
 .chart-legend span {

@@ -54,6 +54,9 @@ const icon = computed(() => {
   if (muted.value || draft.value === 0) return VolumeX;
   return draft.value < 45 ? Volume1 : Volume2;
 });
+
+const sliderDisabled = computed(() => !isConnected.value || store.audio.busy || !store.audio.state);
+const sliderRatio = computed(() => Math.min(100, Math.max(0, Number(draft.value) || 0)) / 100);
 </script>
 
 <template>
@@ -72,18 +75,31 @@ const icon = computed(() => {
       <LoaderCircle v-if="store.audio.busy" :size="16" class="spin" />
       <component :is="icon" v-else :size="16" />
     </button>
-    <input
-      v-model.number="draft"
-      type="range"
-      class="range"
-      min="0"
-      max="100"
-      step="1"
-      :disabled="!isConnected || store.audio.busy || !store.audio.state"
-      aria-label="Громкость станции"
-      @input="dragging = true"
-      @change="commit"
-    />
+    <div
+      class="m3-slider"
+      :class="{ 'm3-slider--disabled': sliderDisabled }"
+      :style="{ '--slider-ratio': String(sliderRatio) }"
+    >
+      <div class="m3-slider__rail" aria-hidden="true">
+        <span class="m3-slider__stop" />
+        <span class="m3-slider__active" />
+      </div>
+      <span class="m3-slider__gap" aria-hidden="true" />
+      <span class="m3-slider__thumb" aria-hidden="true" />
+      <input
+        v-model.number="draft"
+        type="range"
+        class="m3-slider__input"
+        min="0"
+        max="100"
+        step="1"
+        :disabled="sliderDisabled"
+        aria-label="Громкость станции"
+        :aria-valuetext="`${draft}%${levelStep != null ? `, уровень ${levelStep}` : ''}`"
+        @input="dragging = true"
+        @change="commit"
+      />
+    </div>
     <span class="volume__value mono">
       {{ pct != null ? `${pct}%` : '—' }}
       <em v-if="levelStep != null" class="volume__level">уровень {{ levelStep }}</em>
@@ -105,7 +121,8 @@ const icon = computed(() => {
 .volume {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
+  min-width: 0;
 }
 
 .volume__value {
@@ -119,8 +136,8 @@ const icon = computed(() => {
 
 .volume__level {
   font-style: normal;
-  font-size: 11.5px;
-  color: var(--text-soft);
+  font-size: 12px;
+  color: var(--md-sys-color-on-surface-variant);
   white-space: nowrap;
 }
 </style>

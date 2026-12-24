@@ -318,7 +318,7 @@ watch(
         </div>
         <p v-if="heroDesc" class="hero-desc">{{ heroDesc }}</p>
         <div class="hero-actions">
-          <button v-if="isConnected" class="btn btn--soft" :disabled="probeBusy" @click="refresh">
+          <button v-if="isConnected" class="btn btn--primary" :disabled="probeBusy" @click="refresh">
             <RefreshCw :size="15" :class="{ spin: probeBusy }" />
             Перечитать устройство
           </button>
@@ -649,11 +649,11 @@ watch(
         </article>
 
         <article class="card card--flush ov-8">
-          <div class="card-head" style="padding: 18px 20px 0; margin-bottom: 10px">
+          <div class="card-head" style="padding: 24px 24px 0; margin-bottom: 12px">
             <div class="card-title"><Activity :size="15" /> Последние события</div>
             <RouterLink to="/events" class="btn btn--ghost btn--sm">Все события</RouterLink>
           </div>
-          <div v-if="store.warnings.length" class="alert alert--warn" style="margin: 0 20px 10px">
+          <div v-if="store.warnings.length" class="alert alert--warn" style="margin: 0 24px 12px">
             <AlertTriangle :size="15" />
             <div>{{ store.warnings[0] }}</div>
           </div>
@@ -679,7 +679,7 @@ watch(
             </div>
             <RouterLink to="/backups" class="btn btn--ghost btn--sm">Открыть</RouterLink>
           </div>
-          <div v-if="lastBackups.length" class="list" style="margin: 0 -20px -18px">
+          <div v-if="lastBackups.length" class="list" style="margin: 0 -24px -24px">
             <div v-for="backup in lastBackups" :key="backup.id" class="list-row">
               <span class="event-level event-level--info"><Archive :size="13" /></span>
               <div class="list-main">
@@ -748,12 +748,12 @@ watch(
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 18px;
-  padding: 8px 14px;
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 46%, transparent);
-  border-radius: var(--md-shape-lg, 16px);
-  background: var(--surface-2);
-  color: var(--muted);
-  font-size: 12.5px;
+  padding: 10px 16px;
+  border: none;
+  border-radius: 20px;
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 13px;
 }
 
 .owner-strip__item {

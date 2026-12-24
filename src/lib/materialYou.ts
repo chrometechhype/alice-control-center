@@ -9,6 +9,9 @@
  * a coral one gets a warm one, exactly like Android's wallpaper-based theming.
  */
 
+/** Canonical blue station accent used for the Material 3 dark theme seed. */
+export const MATERIAL_BLUE_SEED = '#3B82F6';
+
 export interface MaterialScheme {
   seed: string;
   dark: boolean;
@@ -181,48 +184,108 @@ export function buildMaterialScheme(seedHex: string, dark: boolean): MaterialSch
   const nv = (...tones: number[]) => tones.map((value) => tone(neutralVariant, value));
   const e = (...tones: number[]) => tones.map((value) => tone(error, value));
 
+  // Dark blue reference palette (Material 3 dark theme built from the blue station seed).
+  // These exact values are the design tokens for the dashboard; the same architecture
+  // recalculates every accent/container role when another station colour is selected.
+  const isBlueSeed = hue >= 225 && hue <= 285 && sourceChroma >= 0.06;
+  const blueDarkRoles: Record<string, string> = {
+    primary: '#ADC6FF',
+    'on-primary': '#102F60',
+    'primary-container': '#2B4678',
+    'on-primary-container': '#D8E2FF',
+    'inverse-primary': '#3B5FA8',
+    secondary: '#BCC7DE',
+    'on-secondary': '#263043',
+    'secondary-container': '#3E4759',
+    'on-secondary-container': '#DAE2F9',
+    tertiary: '#D8BEEA',
+    'on-tertiary': '#3C294E',
+    'tertiary-container': '#543C66',
+    'on-tertiary-container': '#F4D9FF',
+    error: '#FFB4AB',
+    'on-error': '#690005',
+    'error-container': '#93000A',
+    'on-error-container': '#FFDAD6',
+    background: '#111318',
+    'on-background': '#E2E2E9',
+    surface: '#111318',
+    'on-surface': '#E2E2E9',
+    'surface-variant': '#44474F',
+    'on-surface-variant': '#C4C6D0',
+    'surface-dim': '#111318',
+    'surface-bright': '#37393E',
+    'surface-container-lowest': '#0C0E13',
+    'surface-container-low': '#191C20',
+    'surface-container': '#1D2024',
+    'surface-container-high': '#282A2F',
+    'surface-container-highest': '#33353A',
+    outline: '#8E9099',
+    'outline-variant': '#44474F',
+    scrim: '#000000',
+    shadow: '#000000',
+    'inverse-surface': '#E2E2E9',
+    'inverse-on-surface': '#2F3036',
+    'surface-tint': '#ADC6FF',
+  };
+
+  // For non-blue station seeds the neutral dark surfaces stay the same graphite
+  // family while primary/containers are regenerated from the seed hue.
+  const darkSurfaces: Record<string, string> = {
+    background: '#111318',
+    'on-background': '#E2E2E9',
+    surface: '#111318',
+    'on-surface': '#E2E2E9',
+    'surface-variant': '#44474F',
+    'on-surface-variant': '#C4C6D0',
+    'surface-dim': '#111318',
+    'surface-bright': '#37393E',
+    'surface-container-lowest': '#0C0E13',
+    'surface-container-low': '#191C20',
+    'surface-container': '#1D2024',
+    'surface-container-high': '#282A2F',
+    'surface-container-highest': '#33353A',
+    outline: '#8E9099',
+    'outline-variant': '#44474F',
+    scrim: '#000000',
+    shadow: '#000000',
+    'inverse-surface': '#E2E2E9',
+    'inverse-on-surface': '#303036',
+  };
+
+  const darkPrimaryChroma = sourceChroma < 0.02 ? sourceChroma : clamp(sourceChroma * 0.55, 0.04, 0.095);
+  const darkPrimary = tonalPalette(hue, darkPrimaryChroma);
+  const darkSecondary = tonalPalette(hue, clamp(darkPrimaryChroma * 0.4, 0.018, 0.04));
+  const darkTertiary = tonalPalette((hue + 58) % 360, clamp(darkPrimaryChroma * 0.62, 0.03, 0.06));
+  const dp = (...tones: number[]) => tones.map((value) => tone(darkPrimary, value));
+  const ds = (...tones: number[]) => tones.map((value) => tone(darkSecondary, value));
+  const dt = (...tones: number[]) => tones.map((value) => tone(darkTertiary, value));
+
+  const darkRoles: Record<string, string> = isBlueSeed
+    ? blueDarkRoles
+    : {
+        ...darkSurfaces,
+        primary: dp(82)[0],
+        'on-primary': dp(20)[0],
+        'primary-container': dp(32)[0],
+        'on-primary-container': dp(92)[0],
+        'inverse-primary': dp(40)[0],
+        secondary: ds(80)[0],
+        'on-secondary': ds(20)[0],
+        'secondary-container': ds(30)[0],
+        'on-secondary-container': ds(90)[0],
+        tertiary: dt(80)[0],
+        'on-tertiary': dt(20)[0],
+        'tertiary-container': dt(30)[0],
+        'on-tertiary-container': dt(90)[0],
+        error: '#FFB4AB',
+        'on-error': '#690005',
+        'error-container': '#93000A',
+        'on-error-container': '#FFDAD6',
+        'surface-tint': dp(82)[0],
+      };
+
   const roles: Record<string, string> = dark
-    ? {
-        // Deeper, near-black dark scheme: surfaces sit at tones 2-16 instead of 6-22 so
-        // the panel reads as real dark mode, while layered containers keep M3 tonal hierarchy.
-        primary: p(84)[0],
-        'on-primary': p(18)[0],
-        'primary-container': p(24)[0],
-        'on-primary-container': p(92)[0],
-        'inverse-primary': p(40)[0],
-        secondary: s(82)[0],
-        'on-secondary': s(18)[0],
-        'secondary-container': s(24)[0],
-        'on-secondary-container': s(92)[0],
-        tertiary: t(82)[0],
-        'on-tertiary': t(18)[0],
-        'tertiary-container': t(24)[0],
-        'on-tertiary-container': t(92)[0],
-        error: e(82)[0],
-        'on-error': e(18)[0],
-        'error-container': e(24)[0],
-        'on-error-container': e(92)[0],
-        background: n(3)[0],
-        'on-background': n(93)[0],
-        surface: n(3)[0],
-        'on-surface': n(93)[0],
-        'surface-variant': nv(24)[0],
-        'on-surface-variant': nv(84)[0],
-        'surface-dim': n(2)[0],
-        'surface-bright': n(20)[0],
-        'surface-container-lowest': n(2)[0],
-        'surface-container-low': n(5)[0],
-        'surface-container': n(8)[0],
-        'surface-container-high': n(12)[0],
-        'surface-container-highest': n(16)[0],
-        outline: nv(64)[0],
-        'outline-variant': nv(28)[0],
-        scrim: '#000000',
-        shadow: '#000000',
-        'inverse-surface': n(90)[0],
-        'inverse-on-surface': n(18)[0],
-        'surface-tint': p(84)[0],
-      }
+    ? darkRoles
     : {
         primary: p(40)[0],
         'on-primary': p(100)[0],
@@ -298,8 +361,8 @@ export function schemeToCssVars(scheme: MaterialScheme): Record<string, string> 
   vars['--surface-3'] = role('surface-container-high');
   vars['--surface-4'] = role('surface-container-highest');
   vars['--text'] = role('on-surface');
-  vars['--text-soft'] = 'color-mix(in srgb, var(--md-sys-color-on-surface-variant) 82%, var(--md-sys-color-on-surface))';
-  vars['--muted'] = 'color-mix(in srgb, var(--md-sys-color-on-surface-variant) 78%, var(--md-sys-color-on-surface))';
+  vars['--text-soft'] = role('on-surface-variant');
+  vars['--muted'] = role('on-surface-variant');
   vars['--line'] = role('outline-variant');
   vars['--line-strong'] = role('outline');
 

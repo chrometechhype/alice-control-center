@@ -5,15 +5,26 @@ import AppShell from './components/AppShell.vue';
 import WelcomeDialog from './components/WelcomeDialog.vue';
 import NickGate from './components/NickGate.vue';
 import LoginView from './views/LoginView.vue';
-import { detectDeviceVisual, LITE2_COLORS, stationLook } from './lib/deviceVisual';
-import { applyMaterialScheme, buildMaterialScheme } from './lib/materialYou';
+import { detectDeviceVisual, LITE2_COLORS, stationLook, stationLookPicked } from './lib/deviceVisual';
+import { MATERIAL_BLUE_SEED, applyMaterialScheme, buildMaterialScheme } from './lib/materialYou';
 import { nick } from './lib/nick';
 import { initStore, store } from './lib/store';
 
 const visual = computed(() => detectDeviceVisual(store.info));
 const accent = computed(() => {
-  if (store.info) return visual.value.accent;
-  return LITE2_COLORS.find((item) => item.id === stationLook.value.color)?.hex ?? visual.value.accent;
+  const current = visual.value;
+  // The blue column is the canonical Material 3 seed until the person explicitly picks
+  // another Lite 2 body colour; after that the same seed pipeline regenerates all roles.
+  if (current.kind === 'lite2') {
+    return stationLookPicked.value ? current.accent : MATERIAL_BLUE_SEED;
+  }
+  if (current.kind === 'generic') {
+    if (!store.info && stationLookPicked.value) {
+      return LITE2_COLORS.find((item) => item.id === stationLook.value.color)?.hex ?? MATERIAL_BLUE_SEED;
+    }
+    return MATERIAL_BLUE_SEED;
+  }
+  return current.accent;
 });
 
 watchEffect(

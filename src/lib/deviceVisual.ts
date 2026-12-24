@@ -51,8 +51,20 @@ function readLook(): StationLook {
 
 export const stationLook = ref<StationLook>(readLook());
 
+function hasStoredStationLook(): boolean {
+  try {
+    return Boolean(globalThis.localStorage?.getItem(LOOK_KEY));
+  } catch {
+    return false;
+  }
+}
+
+/** True after the person explicitly picked a Lite 2 body colour. */
+export const stationLookPicked = ref(hasStoredStationLook());
+
 export function setStationLook(patch: Partial<StationLook>): void {
   stationLook.value = { ...stationLook.value, ...patch };
+  stationLookPicked.value = true;
   try {
     globalThis.localStorage?.setItem(LOOK_KEY, JSON.stringify(stationLook.value));
   } catch {
@@ -62,6 +74,7 @@ export function setStationLook(patch: Partial<StationLook>): void {
 
 export function resetStationLook(): void {
   stationLook.value = { ...DEFAULT_LOOK };
+  stationLookPicked.value = false;
   try {
     globalThis.localStorage?.removeItem(LOOK_KEY);
   } catch {

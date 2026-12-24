@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMaterialScheme, parseHex, schemeToCssVars } from '../src/lib/materialYou';
+import { MATERIAL_BLUE_SEED, buildMaterialScheme, parseHex, schemeToCssVars } from '../src/lib/materialYou';
 
 function luminance(hex: string): number {
   const rgb = parseHex(hex);
@@ -22,7 +22,7 @@ describe('materialYou', () => {
     for (const seed of seeds) {
       for (const dark of [false, true]) {
         const { roles } = buildMaterialScheme(seed, dark);
-        expect(roles.primary).toMatch(/^#[0-9a-f]{6}$/);
+        expect(roles.primary).toMatch(/^#[0-9a-f]{6}$/i);
         expect(contrast(roles.primary, roles['on-primary'])).toBeGreaterThanOrEqual(4.5);
         expect(contrast(roles['primary-container'], roles['on-primary-container'])).toBeGreaterThanOrEqual(4.5);
         expect(contrast(roles.surface, roles['on-surface'])).toBeGreaterThanOrEqual(7);
@@ -50,5 +50,37 @@ describe('materialYou', () => {
     expect(vars['--primary-soft']).toBe('var(--md-sys-color-primary-container)');
     expect(vars['--surface']).toBe('var(--md-sys-color-surface-container-low)');
     expect(vars['--line']).toBe('var(--md-sys-color-outline-variant)');
+  });
+
+  it('uses the canonical blue Material 3 dark palette for the station seed', () => {
+    const roles = buildMaterialScheme(MATERIAL_BLUE_SEED, true).roles;
+    expect(roles).toMatchObject({
+      primary: '#ADC6FF',
+      'on-primary': '#102F60',
+      'primary-container': '#2B4678',
+      'on-secondary-container': '#DAE2F9',
+      'secondary-container': '#3E4759',
+      background: '#111318',
+      surface: '#111318',
+      'surface-container-low': '#191C20',
+      'surface-container': '#1D2024',
+      'surface-container-high': '#282A2F',
+      'surface-container-highest': '#33353A',
+      'on-surface': '#E2E2E9',
+      'on-surface-variant': '#C4C6D0',
+      'outline-variant': '#44474F',
+    });
+  });
+
+  it('recalculates primary, containers and surface-tint when the seed changes', () => {
+    const blue = buildMaterialScheme(MATERIAL_BLUE_SEED, true).roles;
+    const green = buildMaterialScheme('#35b978', true).roles;
+    expect(green.primary).not.toBe(blue.primary);
+    expect(green['primary-container']).not.toBe(blue['primary-container']);
+    expect(green['secondary-container']).not.toBe(blue['secondary-container']);
+    expect(green['surface-tint']).toBe(green.primary);
+    // Tonal surfaces stay in the same dark graphite family for any seed.
+    expect(green.surface).toBe('#111318');
+    expect(green['surface-container']).toBe('#1D2024');
   });
 });
