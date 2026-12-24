@@ -22,7 +22,10 @@ interface Oklch {
   h: number;
 }
 
-const TONES = [0, 4, 6, 10, 12, 17, 20, 22, 24, 30, 40, 50, 60, 70, 80, 87, 90, 92, 94, 95, 96, 98, 99, 100];
+const TONES = [
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 14, 15, 16, 17, 18, 20, 22, 24, 26, 28, 30, 35, 40, 45, 50, 55, 58, 60,
+  65, 70, 75, 78, 80, 82, 84, 85, 88, 90, 92, 93, 94, 95, 96, 98, 99, 100,
+];
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -180,43 +183,45 @@ export function buildMaterialScheme(seedHex: string, dark: boolean): MaterialSch
 
   const roles: Record<string, string> = dark
     ? {
-        primary: p(80)[0],
-        'on-primary': p(20)[0],
-        'primary-container': p(30)[0],
-        'on-primary-container': p(90)[0],
+        // Deeper, near-black dark scheme: surfaces sit at tones 2-16 instead of 6-22 so
+        // the panel reads as real dark mode, while layered containers keep M3 tonal hierarchy.
+        primary: p(84)[0],
+        'on-primary': p(18)[0],
+        'primary-container': p(28)[0],
+        'on-primary-container': p(93)[0],
         'inverse-primary': p(40)[0],
-        secondary: s(80)[0],
-        'on-secondary': s(20)[0],
-        'secondary-container': s(30)[0],
-        'on-secondary-container': s(90)[0],
-        tertiary: t(80)[0],
-        'on-tertiary': t(20)[0],
-        'tertiary-container': t(30)[0],
-        'on-tertiary-container': t(90)[0],
-        error: e(80)[0],
-        'on-error': e(20)[0],
-        'error-container': e(30)[0],
-        'on-error-container': e(90)[0],
-        background: n(6)[0],
-        'on-background': n(90)[0],
-        surface: n(6)[0],
-        'on-surface': n(90)[0],
-        'surface-variant': nv(30)[0],
-        'on-surface-variant': nv(80)[0],
-        'surface-dim': n(6)[0],
-        'surface-bright': n(24)[0],
-        'surface-container-lowest': n(4)[0],
-        'surface-container-low': n(10)[0],
-        'surface-container': n(12)[0],
-        'surface-container-high': n(17)[0],
-        'surface-container-highest': n(22)[0],
-        outline: nv(60)[0],
-        'outline-variant': nv(30)[0],
+        secondary: s(82)[0],
+        'on-secondary': s(18)[0],
+        'secondary-container': s(28)[0],
+        'on-secondary-container': s(93)[0],
+        tertiary: t(82)[0],
+        'on-tertiary': t(18)[0],
+        'tertiary-container': t(28)[0],
+        'on-tertiary-container': t(93)[0],
+        error: e(82)[0],
+        'on-error': e(18)[0],
+        'error-container': e(28)[0],
+        'on-error-container': e(93)[0],
+        background: n(3)[0],
+        'on-background': n(93)[0],
+        surface: n(3)[0],
+        'on-surface': n(93)[0],
+        'surface-variant': nv(24)[0],
+        'on-surface-variant': nv(78)[0],
+        'surface-dim': n(2)[0],
+        'surface-bright': n(20)[0],
+        'surface-container-lowest': n(2)[0],
+        'surface-container-low': n(5)[0],
+        'surface-container': n(8)[0],
+        'surface-container-high': n(12)[0],
+        'surface-container-highest': n(16)[0],
+        outline: nv(58)[0],
+        'outline-variant': nv(26)[0],
         scrim: '#000000',
         shadow: '#000000',
         'inverse-surface': n(90)[0],
-        'inverse-on-surface': n(20)[0],
-        'surface-tint': p(80)[0],
+        'inverse-on-surface': n(18)[0],
+        'surface-tint': p(84)[0],
       }
     : {
         primary: p(40)[0],
@@ -269,8 +274,8 @@ export function buildMaterialScheme(seedHex: string, dark: boolean): MaterialSch
   ];
   for (const [name, accentHue, accentChroma] of accents) {
     const palette = tonalPalette(accentHue, accentChroma);
-    roles[name] = tone(palette, dark ? 80 : 40);
-    roles[`${name}-soft`] = tone(palette, dark ? 30 : 90);
+    roles[name] = tone(palette, dark ? 82 : 40);
+    roles[`${name}-soft`] = tone(palette, dark ? 26 : 90);
   }
 
   return { seed: rgbToHex(r, g, b), dark, roles };
