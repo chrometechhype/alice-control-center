@@ -81,10 +81,8 @@ const sliderRatio = computed(() => Math.min(100, Math.max(0, Number(draft.value)
       :style="{ '--slider-ratio': String(sliderRatio) }"
     >
       <div class="m3-slider__rail" aria-hidden="true">
-        <span class="m3-slider__stop" />
         <span class="m3-slider__active" />
       </div>
-      <span class="m3-slider__gap" aria-hidden="true" />
       <span class="m3-slider__thumb" aria-hidden="true" />
       <input
         v-model.number="draft"

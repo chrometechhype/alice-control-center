@@ -1590,16 +1590,23 @@ html[data-theme] .card.card--flush {
 }
 
 html[data-theme] .page .card.stat {
-  min-height: 232px;
-  padding: 24px;
-  gap: 12px;
+  min-height: 0;
+  padding: 20px 24px;
+  gap: 6px;
   border-radius: 24px;
   background: var(--md-sys-color-surface-container);
   border: none;
   box-shadow: none;
 }
 
-html[data-theme] .page .card.volume-card,
+html[data-theme] .page .card.volume-card {
+  border-radius: 28px;
+  padding: 16px 24px;
+  background: var(--md-sys-color-surface-container);
+  border: none;
+  box-shadow: none;
+}
+
 html[data-theme] .page .card.wifi-card {
   border-radius: 28px;
   padding: 24px;
@@ -1621,7 +1628,7 @@ html[data-theme] .page .owner-strip__note {
   font-size: 12px;
 }
 
-/* ---------- Hero banner ---------- */
+/* ---------- Hero banner: dark tonal gradient, rings and soft glow around the station ---------- */
 
 html[data-theme] .hero {
   position: relative;
@@ -1630,14 +1637,22 @@ html[data-theme] .hero {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 24px;
-  min-height: 220px;
-  padding: 28px 32px;
+  min-height: 204px;
+  padding: 26px 32px;
   border: none;
   border-radius: 28px;
-  background: var(--md-sys-color-primary-container);
-  background-image: none;
-  color: var(--md-sys-color-on-primary-container);
-  box-shadow: none;
+  background-color: var(--md-sys-color-surface-container-low);
+  background-image:
+    radial-gradient(520px 300px at 86% 46%, color-mix(in srgb, var(--station-accent, var(--md-sys-color-primary)) 26%, transparent), transparent 68%),
+    radial-gradient(420px 280px at 5% 0%, color-mix(in srgb, var(--md-sys-color-primary) 13%, transparent), transparent 70%),
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--md-sys-color-primary) 10%, var(--md-sys-color-surface-container-low)) 0%,
+      color-mix(in srgb, var(--md-sys-color-primary) 4%, var(--md-sys-color-surface-container-lowest)) 58%,
+      var(--md-sys-color-surface-container-lowest) 100%
+    );
+  color: var(--md-sys-color-on-surface);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   overflow: hidden;
 }
 
@@ -1645,26 +1660,23 @@ html[data-theme] .hero::before,
 html[data-theme] .hero::after {
   content: none !important;
   display: none !important;
-  width: auto;
-  height: auto;
-  background: none;
-  box-shadow: none;
-  filter: none;
 }
 
 html[data-theme] .hero-main {
+  position: relative;
+  z-index: 1;
   gap: 10px;
   max-width: 680px;
   min-width: 0;
 }
 
 html[data-theme] .hero h2 {
-  color: var(--md-sys-color-on-primary-container);
+  color: var(--md-sys-color-on-surface);
   font-size: clamp(38px, 4vw, 52px);
-  font-weight: 600;
-  letter-spacing: -0.025em;
+  font-weight: 700;
+  letter-spacing: -0.03em;
   line-height: 1.04;
-  text-shadow: none;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.28);
   text-wrap: balance;
 }
 
@@ -1672,15 +1684,15 @@ html[data-theme] .hero-model {
   gap: 8px;
   font-size: 14px;
   line-height: 1.3;
-  color: var(--md-sys-color-on-primary-container);
+  color: var(--md-sys-color-on-surface-variant);
 }
 
 html[data-theme] .hero-model .hero-model__raw {
   padding: 4px 12px;
   border: none;
   border-radius: 9999px;
-  background: color-mix(in srgb, var(--md-sys-color-on-primary-container) 14%, transparent);
-  color: var(--md-sys-color-on-primary-container);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 14%, var(--md-sys-color-surface-container-high));
+  color: var(--md-sys-color-on-surface);
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 500;
@@ -1689,26 +1701,28 @@ html[data-theme] .hero-model .hero-model__raw {
 
 html[data-theme] .hero-desc {
   max-width: 560px;
-  color: color-mix(in srgb, var(--md-sys-color-on-primary-container) 84%, transparent);
+  color: var(--md-sys-color-on-surface-variant);
   font-size: 14px;
   line-height: 1.5;
 }
 
 html[data-theme] .hero .muted {
-  color: color-mix(in srgb, var(--md-sys-color-on-primary-container) 76%, transparent);
+  color: var(--md-sys-color-on-surface-variant);
 }
 
 html[data-theme] .hero-actions {
   gap: 12px;
-  padding-top: 8px;
+  padding-top: 6px;
 }
 
 html[data-theme] .hero .pill {
-  background: color-mix(in srgb, var(--md-sys-color-on-primary-container) 14%, transparent);
-  color: var(--md-sys-color-on-primary-container);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent);
+  color: var(--md-sys-color-on-surface);
 }
 
 html[data-theme] .hero-art {
+  position: relative;
+  z-index: 1;
   width: auto;
   min-width: 0;
   padding: 0 4px;
@@ -1717,21 +1731,58 @@ html[data-theme] .hero-art {
   justify-content: center;
 }
 
+/* Concentric rings sit exactly behind the station render, whatever its width. */
+html[data-theme] .hero-art::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 50%;
+  width: clamp(250px, 20vw, 320px);
+  height: clamp(250px, 20vw, 320px);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent);
+  background: radial-gradient(circle, color-mix(in srgb, var(--md-sys-color-primary) 9%, transparent) 0%, transparent 68%);
+  box-shadow:
+    0 0 0 28px color-mix(in srgb, var(--md-sys-color-primary) 3.5%, transparent),
+    0 0 0 29px color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent),
+    0 0 0 58px color-mix(in srgb, var(--md-sys-color-primary) 2.5%, transparent),
+    0 0 0 59px color-mix(in srgb, var(--md-sys-color-primary) 6%, transparent),
+    0 0 72px color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent),
+    inset 0 0 64px color-mix(in srgb, var(--md-sys-color-primary) 6%, transparent);
+  pointer-events: none;
+}
+
 html[data-theme] .hero .hero-art .device-portrait {
   width: clamp(200px, 15.5vw, 236px);
 }
 
 html[data-theme] .device-portrait .dp-halo {
-  display: none;
+  display: block;
+  inset: -18%;
+  opacity: 0.85;
+  filter: blur(18px);
+  background: radial-gradient(
+    circle at 50% 54%,
+    color-mix(in srgb, var(--dp-accent) 36%, transparent) 0%,
+    color-mix(in srgb, var(--dp-accent) 12%, transparent) 46%,
+    transparent 72%
+  );
+  animation: none;
 }
 
 html[data-theme] .device-portrait .dp-image {
   animation: none;
-  filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.32));
+  filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.34));
 }
 
 html[data-theme] .hero .hero-art .device-portrait .dp-image {
-  filter: drop-shadow(0 20px 26px rgba(0, 0, 0, 0.36));
+  filter:
+    saturate(1.05)
+    contrast(1.03)
+    drop-shadow(0 22px 26px rgba(0, 0, 0, 0.42))
+    drop-shadow(0 0 24px color-mix(in srgb, var(--dp-accent) 26%, transparent));
 }
 
 html[data-theme] .device-portrait--muted .dp-image {
@@ -1921,14 +1972,14 @@ html[data-theme] .hero .btn.btn--primary {
 }
 
 html[data-theme] .hero .btn:not(.btn--primary):not(.btn--soft) {
-  background-color: transparent;
-  border-color: var(--md-sys-color-outline-variant);
+  background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 4%, transparent);
+  border-color: color-mix(in srgb, var(--md-sys-color-primary) 34%, var(--md-sys-color-outline-variant));
   color: var(--md-sys-color-primary);
   box-shadow: none;
 }
 
 html[data-theme] .hero .btn:not(.btn--primary):not(.btn--soft):hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent);
+  background-color: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent);
   border-color: var(--md-sys-color-primary);
 }
 
@@ -1937,7 +1988,7 @@ html[data-theme] .hero .btn:not(.btn--primary):not(.btn--soft):hover:not(:disabl
 html[data-theme] .stat {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -1953,7 +2004,7 @@ html[data-theme] .stat-top {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 40px;
+  min-height: 36px;
 }
 
 html[data-theme] .stat-label {
@@ -1966,8 +2017,8 @@ html[data-theme] .stat-label {
 }
 
 html[data-theme] .stat .stat-top .pill {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   min-height: 0;
   padding: 0;
   justify-content: center;
@@ -1990,9 +2041,9 @@ html[data-theme] .stat-value {
   flex-wrap: wrap;
   gap: 6px;
   font-size: clamp(36px, 2.5vw, 40px);
-  font-weight: 500;
-  letter-spacing: -0.025em;
-  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
   color: var(--md-sys-color-on-surface);
   font-variant-numeric: tabular-nums;
 }
@@ -2000,7 +2051,7 @@ html[data-theme] .stat-value {
 html[data-theme] .stat-value small {
   margin-left: 0;
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0;
   color: var(--md-sys-color-on-surface-variant);
 }
@@ -2010,7 +2061,7 @@ html[data-theme] .stat-foot {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: auto;
+  margin-top: 0;
   font-size: 12.5px;
   line-height: 1.35;
   color: var(--md-sys-color-on-surface-variant);
@@ -2038,7 +2089,7 @@ html[data-theme] .stat-foot .mono {
 
 html[data-theme] .spark {
   width: 100%;
-  height: 48px;
+  height: 38px;
   display: block;
   overflow: visible;
   color: var(--md-sys-color-primary);
@@ -2156,8 +2207,8 @@ html[data-theme] .volume {
 
 html[data-theme] .volume > .btn.btn--icon {
   flex: none;
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   background: var(--md-sys-color-surface-container-high);
   border: none;
   color: var(--md-sys-color-on-surface-variant);
@@ -2176,10 +2227,16 @@ html[data-theme] .volume__value {
   min-width: 58px;
   font-family: var(--font-sans);
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.15;
   color: var(--md-sys-color-on-surface);
   font-variant-numeric: tabular-nums;
+}
+
+html[data-theme] .volume-card__control .field-hint.mt-8 {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 html[data-theme] .volume__level {
@@ -2196,7 +2253,7 @@ html[data-theme] .volume__level {
   position: relative;
   flex: 1 1 auto;
   min-width: 140px;
-  height: 48px;
+  height: 32px;
   display: flex;
   align-items: center;
   user-select: none;
@@ -2204,12 +2261,12 @@ html[data-theme] .volume__level {
 
 .m3-slider__rail {
   position: absolute;
-  left: 20px;
-  right: 20px;
+  left: 10px;
+  right: 10px;
   top: 50%;
-  height: 16px;
+  height: 8px;
   transform: translateY(-50%);
-  border-radius: 16px;
+  border-radius: 9999px;
   background: var(--md-sys-color-surface-container-highest);
 }
 
@@ -2219,45 +2276,32 @@ html[data-theme] .volume__level {
   top: 0;
   bottom: 0;
   width: calc(100% * var(--slider-ratio));
-  border-radius: 16px;
+  border-radius: 9999px;
   background: var(--md-sys-color-primary);
-}
-
-.m3-slider__stop {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  width: 4px;
-  height: 4px;
-  transform: translate(1px, -50%);
-  border-radius: 50%;
-  background: var(--md-sys-color-outline);
-}
-
-.m3-slider__gap {
-  position: absolute;
-  left: calc(20px + (100% - 40px) * var(--slider-ratio));
-  top: 50%;
-  width: 16px;
-  height: 16px;
-  transform: translate(-50%, -50%);
-  border-radius: 4px;
-  background: var(--slider-surface);
-  pointer-events: none;
-  z-index: 2;
 }
 
 .m3-slider__thumb {
   position: absolute;
-  left: calc(20px + (100% - 40px) * var(--slider-ratio));
+  left: calc(10px + (100% - 20px) * var(--slider-ratio));
   top: 50%;
-  width: 5px;
-  height: 38px;
+  width: 18px;
+  height: 18px;
   transform: translate(-50%, -50%);
-  border-radius: 9999px;
+  box-sizing: border-box;
+  border: 3px solid var(--slider-surface);
+  border-radius: 50%;
   background: var(--md-sys-color-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
   pointer-events: none;
   z-index: 3;
+  transition: box-shadow 150ms var(--md-ease-standard);
+}
+
+.m3-slider:hover .m3-slider__thumb,
+.m3-slider:focus-within .m3-slider__thumb {
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.28),
+    0 0 0 5px color-mix(in srgb, var(--md-sys-color-primary) 18%, transparent);
 }
 
 .m3-slider__input {
@@ -2744,16 +2788,34 @@ html[data-theme] .console {
     padding: 0;
   }
 
+  html[data-theme] .hero-art::before {
+    width: 220px;
+    height: 220px;
+    box-shadow:
+      0 0 0 20px color-mix(in srgb, var(--md-sys-color-primary) 3.5%, transparent),
+      0 0 0 21px color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent),
+      0 0 0 42px color-mix(in srgb, var(--md-sys-color-primary) 2.5%, transparent),
+      0 0 0 43px color-mix(in srgb, var(--md-sys-color-primary) 6%, transparent),
+      0 0 56px color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent),
+      inset 0 0 48px color-mix(in srgb, var(--md-sys-color-primary) 6%, transparent);
+  }
+
   html[data-theme] .hero .hero-art .device-portrait {
     width: min(190px, 48vw);
   }
 
   html[data-theme] .card,
-  html[data-theme] .page .card.stat,
-  html[data-theme] .page .card.volume-card,
   html[data-theme] .page .card.wifi-card,
   html[data-theme] .page .quick-card {
     padding: 24px;
+  }
+
+  html[data-theme] .page .card.stat {
+    padding: 20px 24px;
+  }
+
+  html[data-theme] .page .card.volume-card {
+    padding: 16px 24px;
   }
 
   html[data-theme] .ov {

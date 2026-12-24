@@ -9,7 +9,7 @@ const props = withDefaults(
     height?: number;
     tone?: 'primary' | 'green' | 'red' | 'violet';
   }>(),
-  { min: 0, max: 100, height: 48, tone: 'primary' },
+  { min: 0, max: 100, height: 38, tone: 'primary' },
 );
 
 const uid = `spark-${Math.random().toString(36).slice(2, 8)}`;
