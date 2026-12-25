@@ -80,6 +80,7 @@ const icon = computed(() => {
       max="100"
       step="1"
       :disabled="!isConnected || store.audio.busy || !store.audio.state"
+      :style="'--range-pct: ' + draft + '%'"
       aria-label="Громкость станции"
       @input="dragging = true"
       @change="commit"

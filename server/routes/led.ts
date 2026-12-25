@@ -13,13 +13,20 @@ import {
   captureRestorePoint,
   clearRestorePoint,
   describeMismatches,
+  hasRestorePoint,
   ledPowerOn,
   restoreNative,
-  restorePointKind,
   saveRestorePoint,
   zonesFromCapabilities,
 } from '../ledControl.ts';
-import { animationStatus, startAnimation, stopAnimation } from '../ledAnimation.ts';
+import {
+  animationProbeLines,
+  animationRevision,
+  applyAnimationProbe,
+  refreshAnimationStatus,
+  startAnimation,
+  stopAnimation,
+} from '../ledAnimation.ts';
 import { ledState } from '../ledState.ts';
 import { newId } from '../util.ts';
 
@@ -61,17 +68,20 @@ ledRouter.get(
   '/status',
   asyncRoute(async (_req, res) => {
     const zones = zonesFromCapabilities();
+    const revision = animationRevision();
     const script = [
       'for l in /sys/class/leds/*; do',
       '  n=${l##*/}',
       '  echo "$n|$(cat $l/trigger 2>/dev/null)|$(cat $l/brightness 2>/dev/null)"',
       'done',
+      ...animationProbeLines(),
     ].join('\n');
     const result = await connectionManager.stationRead((adapter) =>
       adapter.exec(script, { timeoutMs: 8000, maxBytes: 60_000 }),
     );
     const leds: Record<string, { trigger: string; value: number }> = {};
     for (const line of result.stdout.split('\n')) {
+      if (line.trim().startsWith('ANIM|')) continue;
       const parts = line.trim().split('|');
       if (parts.length < 3) continue;
       const [name, triggerValue, brightnessValue] = parts;
@@ -89,7 +99,7 @@ ledRouter.get(
         /** A channel the firmware does not expose — the ring silently ignores it. */
         missing: [zone.red, zone.green, zone.blue].filter((device) => !(device in leds)),
       })),
-      animation: animationStatus(),
+      animation: applyAnimationProbe(result.stdout, revision),
       power: ledState(),
       presets: loadPresets(),
     });
@@ -101,7 +111,14 @@ ledRouter.post(
   asyncRoute(async (req, res) => {
     const { colors, effect } = parseApplyBody(req.body);
     // Read the ring before anything is written: that colour is what «Сброс» must bring back.
-    if (effect && !animationStatus().running) saveRestorePoint(await captureRestorePoint());
+    const shown = await refreshAnimationStatus();
+    if (effect && shown.running && !hasRestorePoint()) {
+      // A leftover effect from an earlier panel run: let it put the ring back before capturing.
+      await stopAnimation({ restore: false });
+      saveRestorePoint(await captureRestorePoint());
+    } else if (effect && !shown.running) {
+      saveRestorePoint(await captureRestorePoint());
+    }
     await stopAnimation({ restore: false });
     if (!effect) clearRestorePoint();
     const result = await applyColors(colors);
@@ -150,10 +167,17 @@ ledRouter.post(
 ledRouter.post(
   '/reset',
   asyncRoute(async (_req, res) => {
-    const wasRunning = animationStatus().running;
-    // Read before stopAnimation() consumes the point.
-    const mode = restorePointKind();
+    const shown = await refreshAnimationStatus();
+    const wasRunning = shown.running;
     await stopAnimation();
+    // The message and mode describe what the ring actually holds now: after a loop left by an
+    // earlier panel run the point was embedded in its script, not in our memory.
+    const power = ledState();
+    const mode: 'colors' | 'native' | 'off' = !power.on
+      ? 'off'
+      : power.colors?.length
+        ? 'colors'
+        : 'native';
     const message =
       mode === 'native'
         ? 'LED-кольцо возвращено штатной индикации Алисы'
@@ -169,7 +193,7 @@ ledRouter.post(
       result: 'ok',
       message,
     });
-    sendOk(res, { reset: true, stopped: wasRunning, mode, message, power: ledState() });
+    sendOk(res, { reset: true, stopped: wasRunning, mode, message, power });
   }),
 );
 

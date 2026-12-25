@@ -64,7 +64,6 @@ function goSetup(): void {
 
       <template v-if="step === 1">
         <div class="welcome-hero">
-          <div class="welcome-hero__glow" aria-hidden="true" />
           <div class="welcome-hero__text">
             <span class="pill pill--primary"><Sparkles :size="13" /> Знакомство</span>
             <h2>Всё управление станцией — в одном окне</h2>

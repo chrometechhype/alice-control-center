@@ -299,13 +299,14 @@
   color: var(--text);
   cursor: pointer;
   box-shadow: var(--shadow-sm);
-  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
 }
 
 .scene-card:hover:not(:disabled) {
-  transform: translateY(-2px);
+  transform: none;
   border-color: color-mix(in srgb, var(--primary) 40%, transparent);
-  box-shadow: var(--shadow);
+  background: color-mix(in srgb, var(--surface-2) 60%, var(--surface));
+  box-shadow: none;
 }
 
 .scene-card:disabled {

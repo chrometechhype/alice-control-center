@@ -677,6 +677,7 @@ onMounted(() => {
                 min="5"
                 max="100"
                 step="5"
+                :style="'--range-pct: ' + ((speechVolume - 5) / 95) * 100 + '%'"
                 aria-label="Громкость этой фразы"
               />
               <div v-if="speechVolumeOn" class="field-hint mono">{{ speechVolume }}%</div>

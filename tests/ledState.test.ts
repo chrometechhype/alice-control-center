@@ -21,6 +21,7 @@ const zones: LedZone[] = [1, 2, 3].map((ring) => ({
 }));
 
 let buildAnimationScript: typeof import('../server/ledAnimation.ts')['buildAnimationScript'];
+let animation: typeof import('../server/ledAnimation.ts');
 let ledControl: typeof import('../server/ledControl.ts');
 let ledState: typeof import('../server/ledState.ts');
 
@@ -29,7 +30,8 @@ beforeAll(async () => {
   process.env.ACC_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-led-test-'));
   ledState = await import('../server/ledState.ts');
   ledControl = await import('../server/ledControl.ts');
-  buildAnimationScript = (await import('../server/ledAnimation.ts')).buildAnimationScript;
+  animation = await import('../server/ledAnimation.ts');
+  buildAnimationScript = animation.buildAnimationScript;
 });
 
 function brightnessWrites(script: string, device: string): number[] {
@@ -125,13 +127,60 @@ describe('restore after an effect', () => {
       on: true,
     });
     const script = buildAnimationScript([[[255, 0, 0], [0, 0, 255], [0, 0, 0]]], 4, 2, restore, zones);
-    const tail = script.slice(script.indexOf('done'));
-    expect(tail).toContain('plum:red:ring1/brightness');
-    expect(tail).toContain("echo 10 > '/sys/class/leds/plum:red:ring1/brightness'");
-    // An infinite effect has no end to restore at — it is stopped explicitly instead.
-    const looped = buildAnimationScript([[[1, 2, 3]]], 4, 0, [], zones);
+    expect(script).toContain("trap 'cleanup' EXIT");
+    expect(script).toContain('echo 10 > \'/sys/class/leds/plum:red:ring1/brightness\'');
+    expect(script).toContain('loop=0 fps=4 frames=1 repeat=2');
+    expect(script).toContain('while [ "$i" -lt 2 ]; do');
+    expect(script.indexOf("echo 10 > '/sys/class/leds/plum:red:ring1/brightness'")).toBeLessThan(
+      script.indexOf('while [ "$i" -lt 2 ]'),
+    );
+  });
+
+  it('restores an endless animation too when the script is stopped on the device', () => {
+    const restore = ledControl.restoreLinesForState(zones, { colors: null, on: true });
+    const looped = buildAnimationScript([[[1, 2, 3]]], 4, 0, restore, zones);
     expect(looped).toContain('while :; do');
+    expect(looped).toContain("trap 'cleanup' EXIT");
+    expect(looped).toContain("trap 'exit 143' TERM");
+    expect(looped).toContain("echo led_ring_fb > '/sys/class/leds/plum:red:ring1/trigger'");
+    expect(looped).toContain('loop=1 fps=4 frames=1 repeat=0');
+    // Old scripts removed any PID file on exit; the cleanup must only remove its own.
+    expect(looped).toContain('if [ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ]; then rm -f "$PIDFILE"; fi');
+    // The PID file is written only once the traps are armed: a stop request cannot miss them.
+    expect(looped.indexOf('echo $$ > "$PIDFILE"')).toBeGreaterThan(looped.indexOf("trap 'exit 143' INT"));
+  });
+
+  it('leaves no restore writes when none are provided', () => {
+    const looped = buildAnimationScript([[[1, 2, 3]]], 4, 0, [], zones);
     expect(looped).not.toContain("echo 0 > '/sys/class/leds");
+    expect(looped).toContain('touch "$RESTORED"');
+  });
+
+  it('reads the liveness probe and adopts a loop left on the station', () => {
+    expect(animation.parseAnimationProbe('plum:red:ring1|none|0')).toBeNull();
+    expect(animation.parseAnimationProbe('ANIM|0|')).toEqual({ running: false });
+    expect(animation.parseAnimationProbe('ANIM|31388|loop=1 fps=24 frames=12 repeat=0 \n')).toEqual({
+      running: true,
+      loop: true,
+      fps: 24,
+      frames: 12,
+      repeat: 0,
+    });
+    expect(animation.parseAnimationProbe('ANIM|42|loop=0 fps=8 frames=24 repeat=3')).toEqual({
+      running: true,
+      loop: false,
+      fps: 8,
+      frames: 24,
+      repeat: 3,
+      durationMs: 9000,
+    });
+
+    const revision = animation.animationRevision();
+    const adopted = animation.applyAnimationProbe('ANIM|77|loop=1 fps=24 frames=20 repeat=0', revision);
+    expect(adopted).toMatchObject({ running: true, loop: true, fps: 24, frames: 20 });
+    // A probe taken before that state change must not clear the freshly adopted loop.
+    expect(animation.applyAnimationProbe('ANIM|0|', revision)).toMatchObject({ running: true });
+    expect(animation.applyAnimationProbe('ANIM|0|', animation.animationRevision())).toEqual({ running: false });
   });
 
   it('writes back a captured colour state', () => {

@@ -159,6 +159,10 @@ export function clearRestorePoint(): void {
   restorePoint = null;
 }
 
+export function hasRestorePoint(): boolean {
+  return restorePoint !== null;
+}
+
 export function restorePointLines(zones: LedZone[]): string[] {
   return restoreLinesForState(zones, restorePoint ?? NATIVE_POINT);
 }

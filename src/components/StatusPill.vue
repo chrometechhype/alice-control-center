@@ -36,7 +36,7 @@ const title = computed(() => {
 const label = computed(() => {
   switch (props.state) {
     case 'connected':
-      return 'Подключено';
+      return props.compact ? 'На связи' : 'Подключено';
     case 'connecting':
       return props.compact ? 'Подключаемся…' : 'Подключение…';
     case 'reconnecting':

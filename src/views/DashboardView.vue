@@ -392,21 +392,23 @@ watch(
         <GitFork :size="15" />
         {{ formatCount(store.insights.forks) }}
       </span>
-      <span class="owner-strip__note">обновлено {{ formatRelative(store.insights.checkedAt) }}</span>
-      <button
-        type="button"
-        class="btn btn--ghost btn--icon btn--sm"
-        title="Обновить цифры"
-        :disabled="insightsBusy"
-        @click="reloadInsights"
-      >
-        <RefreshCw :size="14" :class="{ spin: insightsBusy }" />
-      </button>
+      <span class="owner-strip__tail">
+        <span class="owner-strip__note">обновлено {{ formatRelative(store.insights.checkedAt) }}</span>
+        <button
+          type="button"
+          class="btn btn--ghost btn--icon btn--sm"
+          title="Обновить цифры"
+          :disabled="insightsBusy"
+          @click="reloadInsights"
+        >
+          <RefreshCw :size="14" :class="{ spin: insightsBusy }" />
+        </button>
+      </span>
     </section>
 
     <template v-if="isConnected">
       <div class="ov">
-        <article class="card stat ov-3">
+        <article class="card stat stat--cpu ov-3">
           <div class="stat-top">
             <span class="stat-label">CPU</span>
             <span class="pill pill--muted"><Cpu :size="13" /></span>
@@ -419,7 +421,7 @@ watch(
           </div>
         </article>
 
-        <article class="card stat ov-3">
+        <article class="card stat stat--memory ov-3">
           <div class="stat-top">
             <span class="stat-label">Память</span>
             <span class="pill pill--muted"><MemoryStick :size="13" /></span>
@@ -435,7 +437,7 @@ watch(
           </div>
         </article>
 
-        <article class="card stat ov-3">
+        <article class="card stat stat--temp ov-3">
           <div class="stat-top">
             <span class="stat-label">Температура</span>
             <span class="pill pill--muted"><Thermometer :size="13" /></span>
@@ -448,7 +450,7 @@ watch(
           </div>
         </article>
 
-        <article class="card stat ov-3">
+        <article class="card stat stat--wifi ov-3">
           <div class="stat-top">
             <span class="stat-label">Wi-Fi</span>
             <span class="pill pill--muted"><Signal :size="13" /></span>
@@ -870,7 +872,7 @@ watch(
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background 0.18s var(--ease), transform 0.18s var(--ease);
+  transition: background-color 0.2s var(--ease);
 }
 
 .quick-row:hover {
@@ -878,7 +880,7 @@ watch(
 }
 
 .quick-row:active {
-  transform: scale(0.99);
+  transform: none;
 }
 
 .quick-row__icon {

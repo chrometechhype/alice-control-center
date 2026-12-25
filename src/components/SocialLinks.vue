@@ -59,12 +59,12 @@ const telegram = 'https://t.me/myloveiskeri';
   gap: 7px;
   min-height: 36px;
   padding: 0 10px;
-  border-radius: 12px;
+  border-radius: 999px;
   color: var(--muted);
   font-size: 12px;
   font-weight: 620;
   text-decoration: none;
-  transition: background 160ms ease, color 160ms ease, transform 160ms ease;
+  transition: background-color 0.2s var(--ease, ease), color 0.2s var(--ease, ease);
 }
 
 .social-link svg {
@@ -78,7 +78,7 @@ const telegram = 'https://t.me/myloveiskeri';
 }
 
 .social-link:active {
-  transform: scale(0.96);
+  transform: none;
 }
 
 .social-links--compact .social-link {

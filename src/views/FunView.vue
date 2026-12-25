@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import {
   AlertTriangle,
@@ -13,6 +13,7 @@ import {
   Power,
   RotateCcw,
   Sparkles,
+  Square,
   Trash2,
   Wand2,
   Zap,
@@ -78,6 +79,40 @@ const error = ref('');
 const restoreOpen = ref(false);
 const busy = ref(false);
 const powerOn = ref(true);
+const animationRunning = ref(false);
+const runningLoop = ref(false);
+let animationTimer: number | null = null;
+
+function clearAnimationUi(): void {
+  if (animationTimer != null) {
+    window.clearTimeout(animationTimer);
+    animationTimer = null;
+  }
+  animationRunning.value = false;
+  runningLoop.value = false;
+}
+
+function stopAnimationTimer(): void {
+  if (animationTimer != null) {
+    window.clearTimeout(animationTimer);
+    animationTimer = null;
+  }
+}
+
+function markAnimation(result: Pick<AnimationResult, 'loop' | 'durationMs'>): void {
+  stopAnimationTimer();
+  animationRunning.value = true;
+  runningLoop.value = result.loop;
+  if (!result.loop && result.durationMs > 0) {
+    // A finite scene ends by itself; the backend puts the ring back and clears its flag.
+    animationTimer = window.setTimeout(() => {
+      animationTimer = null;
+      animationRunning.value = false;
+      runningLoop.value = false;
+      void loadPower();
+    }, result.durationMs + 1200);
+  }
+}
 const LOOP_KEY = 'acc-fun-loop';
 function readLoop(): boolean {
   try {
@@ -200,7 +235,7 @@ async function generateScene(): Promise<void> {
       fps: result.fps,
     });
     presets.value.unshift(preset);
-    await startAnimation(result.frames, result.fps, 2);
+    markAnimation(await startAnimation(result.frames, result.fps, 2));
     pushToast(
       'ok',
       `«${name}» готова · ${result.frames.length} кадров, ${result.fps} fps · ${result.provider}, ${Math.round(result.elapsedMs / 1000)} с${loop.value ? ', без таймаута' : ''}`,
@@ -209,6 +244,7 @@ async function generateScene(): Promise<void> {
   } catch (caught) {
     error.value = errorMessage(caught);
     pushToast('error', error.value);
+    void loadPower();
   } finally {
     aiBusy.value = false;
   }
@@ -219,6 +255,7 @@ async function runPreset(preset: LedPreset): Promise<void> {
   busyScene.value = preset.id;
   try {
     const result = await startAnimation(preset.frames, preset.fps, 2);
+    markAnimation(result);
     pushToast(
       'ok',
       result.loop
@@ -227,6 +264,7 @@ async function runPreset(preset: LedPreset): Promise<void> {
     );
   } catch (caught) {
     pushToast('error', errorMessage(caught));
+    void loadPower();
   } finally {
     busyScene.value = '';
   }
@@ -262,6 +300,8 @@ onMounted(() => {
   }
 });
 
+onBeforeUnmount(stopAnimationTimer);
+
 async function runScene(scene: Scene): Promise<void> {
   if (busyScene.value || !zoneCount.value) return;
   busyScene.value = scene.key;
@@ -273,11 +313,13 @@ async function runScene(scene: Scene): Promise<void> {
         zones: Array.from({ length: zoneCount.value }, () => [...color]),
         effect: true,
       });
+      clearAnimationUi();
       pushToast('ok', `Случайный цвет: ${rgbCss(color)}`);
     } else {
       const frames = framesFor(scene.key);
       const repeat = scene.key === 'rainbow' ? 2 : scene.key === 'sunset' ? 2 : 4;
       const result = await startAnimation(frames, scene.fps, repeat);
+      markAnimation(result);
       pushToast(
         'ok',
         result.loop
@@ -288,6 +330,7 @@ async function runScene(scene: Scene): Promise<void> {
   } catch (caught) {
     error.value = errorMessage(caught);
     pushToast('error', error.value);
+    void loadPower();
   } finally {
     busyScene.value = '';
   }
@@ -298,6 +341,7 @@ async function turnOff(): Promise<void> {
   try {
     await api.post('/led/off');
     powerOn.value = false;
+    clearAnimationUi();
     pushToast('info', 'LED-кольцо выключено');
   } catch (caught) {
     pushToast('error', errorMessage(caught));
@@ -311,6 +355,7 @@ async function turnOn(): Promise<void> {
   try {
     const result = await api.post<{ message?: string; warning?: string }>('/led/on');
     powerOn.value = true;
+    clearAnimationUi();
     pushToast(result.warning ? 'error' : 'ok', result.warning ?? result.message ?? 'LED-кольцо включено');
   } catch (caught) {
     pushToast('error', errorMessage(caught));
@@ -328,10 +373,28 @@ async function resetEffect(): Promise<void> {
   busy.value = true;
   try {
     const result = await api.post<{ message?: string }>('/led/reset');
+    clearAnimationUi();
     pushToast('ok', result.message ?? 'Эффект сброшен: кольцо вернулось к цвету до эффекта');
     await loadPower();
   } catch (caught) {
     pushToast('error', errorMessage(caught));
+    void loadPower();
+  } finally {
+    busy.value = false;
+  }
+}
+
+/** Stops the running scene (including an endless one) and returns the ring to its previous colour. */
+async function stopEffect(): Promise<void> {
+  busy.value = true;
+  try {
+    await api.post('/led/animation/stop');
+    clearAnimationUi();
+    pushToast('ok', 'Анимация остановлена, кольцо вернулось к прежнему цвету');
+    await loadPower();
+  } catch (caught) {
+    pushToast('error', errorMessage(caught));
+    void loadPower();
   } finally {
     busy.value = false;
   }
@@ -339,8 +402,13 @@ async function resetEffect(): Promise<void> {
 
 async function loadPower(): Promise<void> {
   try {
-    const result = await api.get<{ power?: { on: boolean } }>('/led/status');
+    const result = await api.get<{
+      power?: { on: boolean };
+      animation?: { running: boolean; loop?: boolean };
+    }>('/led/status');
     powerOn.value = result.power?.on !== false;
+    animationRunning.value = Boolean(result.animation?.running);
+    runningLoop.value = Boolean(result.animation?.running && result.animation.loop);
   } catch {
     powerOn.value = true;
   }
@@ -351,6 +419,7 @@ async function restoreNative(): Promise<void> {
   try {
     await api.post('/led/restore');
     restoreOpen.value = false;
+    clearAnimationUi();
     pushToast('ok', 'Штатная индикация Алисы восстановлена');
   } catch (caught) {
     pushToast('error', errorMessage(caught));
@@ -371,6 +440,15 @@ async function restoreNative(): Promise<void> {
         </p>
       </div>
       <div class="page-head__actions">
+        <button
+          v-if="animationRunning"
+          class="btn btn--primary"
+          :disabled="busy || !ledAvailable"
+          @click="stopEffect"
+        >
+          <Square :size="14" />
+          Остановить
+        </button>
         <button class="btn" :class="{ 'btn--primary': !powerOn }" :disabled="busy || !ledAvailable" @click="togglePower">
           <Power :size="15" />
           {{ powerOn ? 'Выключить' : 'Включить' }}
@@ -414,7 +492,10 @@ async function restoreNative(): Promise<void> {
               <div class="muted" style="font-size: 11.5px">Тип управления: <span class="mono">{{ ledKind }}</span> · кадры отправляются на устройство</div>
             </div>
           </div>
-          <span class="pill pill--ok">кольцо доступно</span>
+          <span v-if="animationRunning" class="pill pill--primary">
+            {{ runningLoop ? 'идёт без таймаута' : 'идёт анимация' }}
+          </span>
+          <span v-else class="pill pill--ok">кольцо доступно</span>
         </div>
       </article>
 
@@ -427,8 +508,8 @@ async function restoreNative(): Promise<void> {
             <div style="min-width: 0">
               <div style="font-size: 13.5px; font-weight: 680">Работать без таймаута</div>
               <div class="muted" style="font-size: 11.5px">
-                Сцена повторяется, пока не нажмёте «Выключить» или «Штатный режим». Действует и на
-                свои сохранённые сцены.
+                Сцена повторяется, пока не нажмёте «Остановить», «Выключить» или «Штатный режим».
+                Действует и на свои сохранённые сцены.
               </div>
             </div>
           </div>
