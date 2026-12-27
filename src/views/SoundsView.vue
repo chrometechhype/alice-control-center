@@ -120,6 +120,12 @@ const categories = computed(() => {
   const rows = [...map.entries()]
     .map(([name, value]) => ({ name, label: soundCategoryLabel(name), ...value }))
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'ru'));
+  // ar-EG and ar-SA both read as «Арабский»; add the region only where labels would collide.
+  const labelCounts = new Map<string, number>();
+  for (const row of rows) labelCounts.set(row.label, (labelCounts.get(row.label) ?? 0) + 1);
+  for (const row of rows) {
+    if ((labelCounts.get(row.label) ?? 0) > 1) row.label = soundCategoryLabel(row.name, { region: true });
+  }
   return rows;
 });
 

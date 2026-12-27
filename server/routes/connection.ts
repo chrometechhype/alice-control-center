@@ -109,8 +109,8 @@ connectionRouter.post(
   '/tools/install',
   asyncRoute(async (req, res) => {
     const name = String((req.body as { name?: unknown } | null)?.name ?? '').trim();
-    const job = startInstall(name);
-    resetFfmpegProbe();
+    // Reset the ffmpeg probe only after the background install settles, not while it is downloading.
+    const job = startInstall(name, resetFfmpegProbe);
     eventLog.append({
       level: 'info',
       module: 'system',

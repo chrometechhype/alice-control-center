@@ -38,10 +38,10 @@ aliceRouter.post(
   '/player',
   asyncRoute(async (req, res) => {
     const parsed = z
-      .object({ action: z.enum(['play_pause', 'pause', 'next', 'prev']) })
+      .object({ action: z.enum(['play_pause', 'play', 'pause', 'stop', 'next', 'prev']) })
       .safeParse(req.body);
     if (!parsed.success) {
-      throw new AccError('BAD_PLAYER_ACTION', 'Действие плеера: play_pause, pause, next или prev', 400);
+      throw new AccError('BAD_PLAYER_ACTION', 'Действие плеера: play_pause, play, pause, stop, next или prev', 400);
     }
     sendOk(res, await sendPlayerAction(parsed.data.action as AlicePlayerAction));
   }),

@@ -13,11 +13,8 @@ const ALLOWED_COMMANDS: RegExp[] = [
   /^cat \/etc\/asound\.conf$/,
   /^cat \/sys\/class\/leds\/[A-Za-z0-9:_-]+\/(brightness|trigger|max_brightness)$/,
   /^ls \/sys\/class\/leds$/,
-  /^ls \/sys\/class\/bluetooth$/,
   /^netstat -ln$/,
   /^ss -ln$/,
-  /^hciconfig( -a)?$/,
-  /^bluetoothctl show$/,
   /^amixer( sget Master| get Master)?$/,
   /^iptables -L -n$/,
   /^iwconfig$/,
@@ -27,7 +24,10 @@ const ALLOWED_COMMANDS: RegExp[] = [
   /^mount$/,
   /^cat \/sys\/class\/aml_info\/reboot_reason$/,
   /^q (version|full-info)$/,
-  /^bluetoothctl (show|devices|list)$/,
+  /^ip route( show)?$/,
+  /^cat \/etc\/os-release$/,
+  /^cat \/proc\/net\/(arp|tcp|udp)$/,
+  /^cat \/proc\/interrupts$/,
   /^dmesg$/,
 ];
 

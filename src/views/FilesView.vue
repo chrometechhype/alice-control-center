@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import {
   AlertTriangle,
   ArrowUp,
@@ -31,7 +31,7 @@ import { everConnected, isConnected, pushToast } from '@/lib/store';
 
 interface ListResult {
   path: string;
-  parent: string;
+  parent: string | null;
   entries: FileEntry[];
 }
 
@@ -43,8 +43,9 @@ interface ReadResult {
 }
 
 const roots = ref<FileRoot[]>([]);
+const rootsOnline = ref(true);
 const current = ref('');
-const parent = ref('');
+const parent = ref<string | null>(null);
 const entries = ref<FileEntry[]>([]);
 const loading = ref(false);
 const error = ref('');
@@ -80,7 +81,11 @@ const activeRoot = computed(() =>
 const canWrite = computed(() => Boolean(activeRoot.value?.writable));
 const isAtRoot = computed(() => Boolean(activeRoot.value && current.value === activeRoot.value.path));
 const canGoUp = computed(
-  () => Boolean(activeRoot.value) && !isAtRoot.value && parent.value.startsWith(activeRoot.value?.path ?? '\u0000'),
+  () =>
+    Boolean(activeRoot.value) &&
+    !isAtRoot.value &&
+    parent.value != null &&
+    parent.value.startsWith(activeRoot.value?.path ?? '\u0000'),
 );
 
 const crumbs = computed(() => {
@@ -114,10 +119,16 @@ async function loadRoots(): Promise<void> {
   loading.value = true;
   error.value = '';
   try {
-    const result = await api.get<{ roots: FileRoot[] }>('/files/roots');
+    const result = await api.get<{ roots: FileRoot[]; online: boolean }>('/files/roots');
     roots.value = result.roots;
+    rootsOnline.value = result.online !== false;
     const first = result.roots.find((root) => root.exists);
     if (first) await list(first.path);
+    else if (!rootsOnline.value) {
+      current.value = '';
+      parent.value = null;
+      entries.value = [];
+    }
   } catch (caught) {
     error.value = errorMessage(caught);
   } finally {
@@ -150,7 +161,7 @@ function openEntry(entry: FileEntry): void {
 }
 
 function goUp(): void {
-  if (canGoUp.value) void list(parent.value);
+  if (canGoUp.value && parent.value != null) void list(parent.value);
 }
 
 async function openPreview(entry: FileEntry): Promise<void> {
@@ -279,6 +290,11 @@ function entryIcon(entry: FileEntry) {
 onMounted(() => {
   if (isConnected.value) void loadRoots();
 });
+
+// A reconnect may land on another firmware or after YAM was installed: reload the root catalog.
+watch(isConnected, (connected) => {
+  if (connected) void loadRoots();
+});
 </script>
 
 <template>
@@ -316,6 +332,10 @@ onMounted(() => {
         <AlertTriangle :size="16" />
         <div>{{ error }}</div>
       </div>
+      <div v-if="!rootsOnline && !error" class="alert alert--info">
+        <Info :size="16" />
+        <div>Станция сейчас не в сети — список каталогов появится после подключения.</div>
+      </div>
 
       <div class="file-layout">
         <aside class="card">
@@ -345,7 +365,7 @@ onMounted(() => {
               текстовые файлы до 512 КБ; двоичные файлы и архивы можно только скачать.
             </div>
           </div>
-          <div v-if="absentRoots.length" class="field-hint mt-8">
+          <div v-if="rootsOnline && absentRoots.length" class="field-hint mt-8">
             На этой колонке нет: {{ absentRoots.map((root) => root.label.toLowerCase()).join(', ') }}.
             Такие каталоги скрыты — панель предлагает только то, что реально существует.
           </div>

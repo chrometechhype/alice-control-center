@@ -7,7 +7,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 function requestFrom(address: string, token?: string): Request {
   return {
     socket: { remoteAddress: address },
-    headers: token ? { authorization: `Bearer ${token}` } : {},
+    headers: {
+      host: '127.0.0.1:8722',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
   } as unknown as Request;
 }
 

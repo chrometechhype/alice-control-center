@@ -171,18 +171,23 @@ export function eventLevelLabel(level: string): string {
 }
 
 let russianLanguageNames: Intl.DisplayNames | null = null;
+let russianRegionNames: Intl.DisplayNames | null = null;
 try {
   russianLanguageNames = new Intl.DisplayNames(['ru'], { type: 'language' });
+  russianRegionNames = new Intl.DisplayNames(['ru'], { type: 'region' });
 } catch {
   russianLanguageNames = null;
+  russianRegionNames = null;
 }
 
 /**
  * The station keeps its own sounds in folders named after locales — «ar-EG», «ru-RU» — and a Russian
  * panel full of those codes reads like a list of sounds nobody added. Name the language instead and
- * leave anything we cannot name exactly as the station calls it.
+ * leave anything we cannot name exactly as the station calls it. Several folders share a language
+ * (ar-EG and ar-SA are both «Арабский»), so the category list asks for the region when it needs to
+ * tell two rows apart.
  */
-export function soundCategoryLabel(category: string): string {
+export function soundCategoryLabel(category: string, options: { region?: boolean } = {}): string {
   if (category === 'common') return 'Общие';
   if (category === 'root') return 'Без папки';
   const locale = /^([a-z]{2,3})(?:-([a-z]{2}))?$/i.exec(category);
@@ -194,5 +199,14 @@ export function soundCategoryLabel(category: string): string {
     name = undefined;
   }
   if (!name || name === locale[1]) return category;
-  return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+  const language = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+  if (!options.region || !locale[2]) return language;
+  let region: string | undefined;
+  try {
+    region = russianRegionNames?.of(locale[2].toUpperCase());
+  } catch {
+    region = undefined;
+  }
+  if (!region || region === locale[2]) return language;
+  return `${language} (${region})`;
 }

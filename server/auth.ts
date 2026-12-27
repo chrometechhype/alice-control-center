@@ -3,7 +3,7 @@ import os from 'node:os';
 import { isIP } from 'node:net';
 import type { NextFunction, Request, Response } from 'express';
 import type { AuthStatus } from '../shared/types.ts';
-import { getLanToken, getSettings } from './config.ts';
+import { getLanToken, getSessionEpoch, getSettings } from './config.ts';
 import { AccError } from './errors.ts';
 import { eventLog } from './events.ts';
 
@@ -29,13 +29,26 @@ function hostNameOf(header: string): string {
  * IP literals, localhost, mDNS `.local` names and the machine's own hostname are the ways a
  * legitimate panel URL is ever written; anything else names a foreign origin.
  */
+const LOCAL_ADDRESSES = (() => {
+  const set = new Set<string>(['127.0.0.1', '::1']);
+  for (const entries of Object.values(os.networkInterfaces())) {
+    for (const entry of entries ?? []) set.add(entry.address.toLowerCase());
+  }
+  return set;
+})();
+
 function isTrustedHost(header: string | undefined): boolean {
-  // No Host at all is an HTTP/1.0-style local tool; a browser always sends one, so a rebinding
-  // page cannot use this gap — the foreign-domain case below is what it would hit.
-  if (!header) return true;
+  // Positive allow: a missing Host is not a legitimate loopback browser request.
+  if (!header) return false;
   const hostname = hostNameOf(header);
-  if (!hostname) return true;
-  if (isIP(hostname) !== 0) return true;
+  if (!hostname) return false;
+  if (isIP(hostname) !== 0) {
+    if (hostname === '127.0.0.1' || hostname === '::1') return true;
+    if (LOCAL_ADDRESSES.has(hostname)) return true;
+    // IPv4-mapped loopback forms.
+    if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+    return false;
+  }
   if (hostname === 'localhost' || hostname.endsWith('.localhost')) return true;
   if (hostname === MACHINE_HOSTNAME || hostname.endsWith('.local')) return true;
   return false;
@@ -71,7 +84,8 @@ function sign(payload: string): string {
 }
 
 export function createSessionValue(): string {
-  const payload = String(Date.now() + SESSION_TTL_MS);
+  // `<expires>.<epoch>` — bumping sessionEpoch on LAN-access changes invalidates every old cookie.
+  const payload = `${Date.now() + SESSION_TTL_MS}.${getSessionEpoch()}`;
   return `${payload}.${sign(payload)}`;
 }
 
@@ -84,7 +98,19 @@ function verifySessionValue(value: string | undefined): boolean {
   // timingSafeEqual throws on different byte lengths: compare the UTF-8 buffers, not JS string lengths.
   if (expectedBytes.length !== actualBytes.length) return false;
   if (!crypto.timingSafeEqual(expectedBytes, actualBytes)) return false;
-  return Number(payload) > Date.now();
+  const [expires, epoch] = payload.split('.');
+  if (Number(epoch) !== getSessionEpoch()) return false;
+  return Number(expires) > Date.now();
+}
+
+/** Re-issues the session cookie under the current token/epoch — used after a token rotation. */
+export function issueSession(res: Response): void {
+  res.cookie(COOKIE_NAME, createSessionValue(), {
+    httpOnly: true,
+    sameSite: 'strict',
+    maxAge: SESSION_TTL_MS,
+    path: '/',
+  });
 }
 
 function safeTokenEquals(candidate: string): boolean {
@@ -139,13 +165,7 @@ export function login(req: Request, res: Response): void {
     });
     throw new AccError('BAD_TOKEN', 'Неверный токен доступа', 401);
   }
-  const value = createSessionValue();
-  res.cookie(COOKIE_NAME, value, {
-    httpOnly: true,
-    sameSite: 'strict',
-    maxAge: SESSION_TTL_MS,
-    path: '/',
-  });
+  issueSession(res);
   eventLog.append({
     level: 'info',
     module: 'auth',

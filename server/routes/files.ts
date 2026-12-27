@@ -30,6 +30,10 @@ const TEXT_MAX_BYTES = 512 * 1024;
 /** Which of the catalogued directories are on this station changes only when someone installs YAM. */
 const ROOTS_CACHE_MS = 20_000;
 let rootsCache: { at: number; value: FileRoot[] } | null = null;
+// A reconnect may land on a different firmware or after YAM was installed: the old answer is stale.
+connectionManager.on('status', () => {
+  rootsCache = null;
+});
 
 filesRouter.get(
   '/roots',
@@ -55,9 +59,11 @@ filesRouter.get(
         );
       }
     }
-    const roots: FileRoot[] = FILE_ROOTS.map((root) => ({ ...root, exists: existing ? existing.has(root.path) : true }));
+    // Offline is not "exists": claiming roots are present sent the UI into guaranteed 500s.
+    const online = Boolean(existing);
+    const roots: FileRoot[] = FILE_ROOTS.map((root) => ({ ...root, exists: online && existing!.has(root.path) }));
     if (existing) rootsCache = { at: Date.now(), value: roots };
-    sendOk(res, { roots });
+    sendOk(res, { roots, online });
   }),
 );
 
@@ -91,9 +97,16 @@ filesRouter.get(
         if (b.type === 'dir' && a.type !== 'dir') return 1;
         return a.name.localeCompare(b.name, 'ru');
       });
+    const parentCandidate = path.posix.dirname(remotePath);
+    // A root's parent (/data, /system/...) is outside the allowed catalog: no parent, no dead link.
+    const parent =
+      parentCandidate !== remotePath &&
+      FILE_ROOTS.some((root) => isWithin(root.path, parentCandidate))
+        ? parentCandidate
+        : null;
     sendOk(res, {
       path: remotePath,
-      parent: path.posix.dirname(remotePath),
+      parent,
       entries: mapped,
     });
   }),

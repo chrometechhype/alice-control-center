@@ -113,7 +113,7 @@ async function download(url: string, job: ToolJob): Promise<Buffer> {
  * The download runs in the background: a 170 MB fetch must survive a browser tab that closes or a
  * proxy that drops the response, and the panel needs somewhere to report progress from.
  */
-export function startInstall(name: string): ToolJob {
+export function startInstall(name: string, onSettled?: () => void): ToolJob {
   const running = jobs.get(name);
   if (running && (running.state === 'downloading' || running.state === 'unpacking')) return running;
 
@@ -122,10 +122,12 @@ export function startInstall(name: string): ToolJob {
   void installTool(name, job)
     .then(() => {
       job.state = 'done';
+      onSettled?.();
     })
     .catch((error: unknown) => {
       job.state = 'error';
       job.message = error instanceof AccError ? error.message : 'Не удалось установить инструмент';
+      onSettled?.();
     });
   return job;
 }

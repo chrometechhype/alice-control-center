@@ -19,6 +19,7 @@ import type {
 
 const DEFAULT_TIMEOUT = 20_000;
 const DEFAULT_MAX_BYTES = 2_000_000;
+const STDERR_MAX_BYTES = 64_000;
 const MAX_CHANNELS = 10;
 const KEEPALIVE_INTERVAL = 5_000;
 /**
@@ -56,6 +57,7 @@ export class SshAdapter extends EventEmitter implements StationAdapter {
   private retries = 0;
   private readonly endpoint: string;
   private connecting = false;
+  private connectPromise: Promise<void> | null = null;
 
   constructor(private readonly config: DeviceConnectionConfig) {
     super();
@@ -69,7 +71,16 @@ export class SshAdapter extends EventEmitter implements StationAdapter {
 
   async connect(): Promise<void> {
     if (this.connected) return;
-    if (this.connecting) return;
+    // Concurrent callers share the in-flight attempt instead of resolving early on a half-open socket.
+    if (this.connectPromise) return this.connectPromise;
+    this.connectPromise = this.connectOnce().finally(() => {
+      this.connectPromise = null;
+    });
+    return this.connectPromise;
+  }
+
+  private async connectOnce(): Promise<void> {
+    if (this.connected || this.connecting) return;
     const client = new Client();
     this.client = client;
     this.manualClose = false;
@@ -283,6 +294,8 @@ export class SshAdapter extends EventEmitter implements StationAdapter {
       const started = Date.now();
       let stdout = '';
       let stderr = '';
+      let stdoutBytes = 0;
+      let stderrBytes = 0;
       let truncated = false;
       let timedOut = false;
       let settled = false;
@@ -334,21 +347,33 @@ export class SshAdapter extends EventEmitter implements StationAdapter {
           return;
         }
         channel = stream;
+        // maxBytes counts wire bytes, not UTF-16 code units: Cyrillic output used to pass the cap
+        // at two bytes per character and blow past the caller's memory budget.
         stream.on('data', (chunk: Buffer) => {
-          if (stdout.length >= maxBytes) {
+          if (stdoutBytes >= maxBytes) {
+            truncated = true;
+            return;
+          }
+          const room = maxBytes - stdoutBytes;
+          if (chunk.length > room) {
+            stdout += chunk.subarray(0, room).toString('utf8');
+            stdoutBytes = maxBytes;
             truncated = true;
             return;
           }
           stdout += chunk.toString('utf8');
-          if (stdout.length > maxBytes) {
-            stdout = stdout.slice(0, maxBytes);
-            truncated = true;
-          }
+          stdoutBytes += chunk.length;
         });
         stream.stderr.on('data', (chunk: Buffer) => {
-          if (stderr.length >= 64_000) return;
+          if (stderrBytes >= STDERR_MAX_BYTES) return;
+          const room = STDERR_MAX_BYTES - stderrBytes;
+          if (chunk.length > room) {
+            stderr += chunk.subarray(0, room).toString('utf8');
+            stderrBytes = STDERR_MAX_BYTES;
+            return;
+          }
           stderr += chunk.toString('utf8');
-          if (stderr.length > 64_000) stderr = stderr.slice(0, 64_000);
+          stderrBytes += chunk.length;
         });
         stream.on('close', (code: number | null) => finish(code));
         stream.on('error', (streamError: Error) => {
@@ -500,7 +525,8 @@ export class SshAdapter extends EventEmitter implements StationAdapter {
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
-        this.sftpBroken = true;
+        // One slow subsystem answer is not proof the station lacks SFTP: leave sftpBroken alone so
+        // the next call can retry instead of degrading every file operation for this session.
         reject(new AccError('SFTP_TIMEOUT', 'SFTP-подсистема не ответила за 8 секунд', 504));
       }, 8000);
       client.sftp((error, sftp) => {

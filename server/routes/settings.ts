@@ -1,8 +1,11 @@
+import dns from 'node:dns/promises';
+import { isIP } from 'node:net';
 import { Router } from 'express';
 import { z } from 'zod';
 import QRCode from 'qrcode';
 import { connectionManager } from '../connection.ts';
 import {
+  bumpSessionEpoch,
   getLanToken,
   lanAddresses,
   loadAiConfig,
@@ -12,12 +15,13 @@ import {
   saveAiConfig,
   updateSettings,
 } from '../config.ts';
-import { requireAuth } from '../auth.ts';
+import { isLoopback, issueSession } from '../auth.ts';
 import { asyncRoute, sendOk } from '../http.ts';
 import { eventLog } from '../events.ts';
 import { AccError } from '../errors.ts';
 import { addFirewallRule, FIREWALL_RULE, firewallState, panelAddresses } from '../lanAccess.ts';
 import { testAiConnection } from '../ai.ts';
+import { listeningOn, rebindListener } from '../listener.ts';
 import { AI_PROVIDER_PRESETS, type AiProviderId } from '../../shared/types.ts';
 
 export const settingsRouter = Router();
@@ -48,32 +52,52 @@ settingsRouter.patch(
     if (patch.pollIntervalMs && connectionManager.getStatus().state === 'connected') {
       connectionManager.setPollIntervalMs(patch.pollIntervalMs);
     }
-    if (patch.lanAccess !== undefined && patch.lanAccess !== before.lanAccess) {
+    const lanChanged = patch.lanAccess !== undefined && patch.lanAccess !== before.lanAccess;
+    if (lanChanged) {
+      // Every session cookie issued under the old LAN-access generation dies here.
+      bumpSessionEpoch();
       eventLog.append({
         level: patch.lanAccess ? 'warn' : 'info',
         module: 'settings',
         operation: 'lan-access',
         result: 'ok',
         message: patch.lanAccess
-          ? 'Доступ по локальной сети включён (требуется перезапуск backend для смены адреса прослушивания)'
-          : 'Доступ по локальной сети отключён',
+          ? 'Доступ по локальной сети включён: сервер переключён на 0.0.0.0'
+          : 'Доступ по локальной сети отключён: сервер слушает только 127.0.0.1',
       });
     }
     sendOk(res, publicSettings());
+    if (lanChanged) {
+      // The HTTP response needs the current socket: rebind only once it has been flushed.
+      res.once('finish', () => {
+        void rebindListener(patch.lanAccess ? '0.0.0.0' : '127.0.0.1')
+          .catch((error) => console.error('[acc] не удалось сменить адрес прослушивания:', error));
+      });
+    }
   }),
 );
 
+// The token is also the session-signing key. A remote LAN client must never read or rotate it:
+// only the owner sitting at the machine (loopback) can see or reissue it.
 settingsRouter.get(
   '/token',
-  asyncRoute(async (_req, res) => {
+  asyncRoute(async (req, res) => {
+    if (!isLoopback(req)) {
+      throw new AccError('LOOPBACK_ONLY', 'Токен доступа показывается только на самой панели', 403);
+    }
     sendOk(res, { token: getLanToken(), lanAddresses: lanAddresses(), port: Number(process.env.ACC_PORT ?? 8722) });
   }),
 );
 
 settingsRouter.post(
   '/token/rotate',
-  asyncRoute(async (_req, res) => {
+  asyncRoute(async (req, res) => {
+    if (!isLoopback(req)) {
+      throw new AccError('LOOPBACK_ONLY', 'Перевыпуск токена доступен только на самой панели', 403);
+    }
     const token = rotateLanToken();
+    // Old cookies were signed with the old token. Re-issue the local one so the UI keeps working.
+    issueSession(res);
     eventLog.append({
       level: 'warn',
       module: 'settings',
@@ -94,7 +118,7 @@ settingsRouter.get(
     sendOk(res, {
       port,
       lanAccess: publicSettings().lanAccess,
-      listeningOn: publicSettings().lanAccess ? '0.0.0.0' : '127.0.0.1',
+      listeningOn: listeningOn(),
       stationHost,
       addresses,
       best: addresses[0]?.address ?? null,
@@ -166,7 +190,29 @@ const aiSchema = z
   })
   .strict();
 
-function validateBaseUrl(value: string): void {
+function isPrivateAddress(address: string): boolean {
+  const value = address.toLowerCase();
+  if (value === '::1' || value === '::' || value === '0.0.0.0') return true;
+  if (value.startsWith('::ffff:')) return isPrivateAddress(value.slice(7));
+  if (isIP(value) === 4) {
+    const [a, b] = value.split('.').map(Number);
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+  // IPv6 unique-local (fc00::/7) and link-local (fe80::/10).
+  return /^f[cd][0-9a-f]{2}:/.test(value) || /^fe[89ab][0-9a-f]:/.test(value);
+}
+
+/**
+ * The panel performs the AI request server-side, so an arbitrary base URL turns it into an SSRF
+ * probe. Private/loopback targets are allowed only for local runtimes (Ollama, LM Studio) that are
+ * meant to live on this machine.
+ */
+async function validateBaseUrl(value: string, provider: AiProviderId): Promise<void> {
   if (!value) return;
   let url: URL;
   try {
@@ -176,6 +222,33 @@ function validateBaseUrl(value: string): void {
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new AccError('BAD_AI_CONFIG', 'ИИ-сервер должен использовать http или https', 400);
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const localProvider = provider === 'ollama' || provider === 'lmstudio';
+  const hostIsLocalLiteral =
+    host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+    (isIP(host) !== 0 && isPrivateAddress(host));
+  if (hostIsLocalLiteral) {
+    if (localProvider) return;
+    throw new AccError(
+      'BAD_AI_CONFIG',
+      'Локальные и частные адреса разрешены только для Ollama и LM Studio',
+      400,
+    );
+  }
+  if (isIP(host) !== 0 && isPrivateAddress(host)) {
+    throw new AccError('BAD_AI_CONFIG', 'Адрес ИИ-сервера указывает во внутреннюю сеть', 400);
+  }
+  if (localProvider) return;
+  // A public-looking hostname can still resolve to an internal address (nip.io, DNS rebinding).
+  try {
+    const resolved = await dns.lookup(host, { all: true, verbatim: true });
+    if (resolved.some((entry) => isPrivateAddress(entry.address))) {
+      throw new AccError('BAD_AI_CONFIG', 'Имя ИИ-сервера резолвится во внутренний адрес', 400);
+    }
+  } catch (error) {
+    if (error instanceof AccError) throw error;
+    throw new AccError('BAD_AI_CONFIG', 'Не удалось разрешить имя ИИ-сервера', 400);
   }
 }
 
@@ -187,7 +260,7 @@ settingsRouter.put(
     const existing = loadAiConfig();
     const baseUrl = (body.baseUrl || preset?.baseUrl || '').trim();
     const model = (body.model || preset?.model || '').trim();
-    validateBaseUrl(baseUrl);
+    await validateBaseUrl(baseUrl, body.provider);
     const providerChanged = existing.provider !== body.provider;
     const nextKey = body.apiKey
       ? body.apiKey
@@ -234,7 +307,6 @@ settingsRouter.post(
 
 settingsRouter.get(
   '/auth-check',
-  requireAuth,
   asyncRoute(async (_req, res) => {
     sendOk(res, { ok: true });
   }),

@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 
 export interface NowPlaying {
-  /** `sound` — клик панели, `music` — музыка станции в наушниках, `voice` — говорит Алиса. */
+  /** `sound` — клип панели, `music` — музыка станции, `voice` — говорит Алиса. */
   kind: 'sound' | 'music' | 'voice';
   title: string;
   detail?: string;

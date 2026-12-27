@@ -212,8 +212,17 @@ wifiRouter.post(
   asyncRoute(async (_req, res) => {
     const { status } = await readState();
     const name = shQuote(safeInterface(status.interface));
-    const adapter = await connectionManager.awaitReady(9_000);
-    await adapter.exec(`wpa_cli -i ${name} disconnect 2>&1 || true`, { timeoutMs: 10_000, maxBytes: 20_000 });
+    const adapter = await connectionManager.awaitReady(9_000, { verifyShell: true });
+    const result = await adapter.exec(`wpa_cli -i ${name} disconnect 2>&1`, { timeoutMs: 10_000, maxBytes: 20_000 });
+    // wpa_cli answers "OK" on success; any non-zero exit or explicit FAIL means the link stayed up.
+    const output = `${result.stdout}\n${result.stderr}`;
+    if (result.code !== 0 || /\bFAIL\b/i.test(output)) {
+      throw new AccError(
+        'WIFI_DISCONNECT_FAILED',
+        result.code !== 0 ? 'Не удалось отключиться от Wi-Fi' : 'wpa_cli отклонил отключение',
+        502,
+      );
+    }
     eventLog.append({
       level: 'warn',
       module: 'wifi',

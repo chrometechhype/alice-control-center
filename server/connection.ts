@@ -407,6 +407,7 @@ export class ConnectionManager extends EventEmitter {
       if (!config) return this.connectPromise;
       await this.connectPromise.catch(() => undefined);
     }
+    const previousConfig = this.config;
     const promise = this.openConnection(config, options);
     this.connectPromise = promise;
     let failed: unknown;
@@ -414,6 +415,8 @@ export class ConnectionManager extends EventEmitter {
       return await promise;
     } catch (error) {
       failed = error;
+      // A failed attempt must not leave in-memory config pointing at an unreachable target.
+      if (config) this.config = previousConfig;
       throw error;
     } finally {
       if (this.connectPromise === promise) this.connectPromise = null;

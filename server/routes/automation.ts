@@ -8,7 +8,7 @@ import {
   type ScenarioTriggerConfig,
   type ScenarioTriggerType,
 } from '../../shared/types.ts';
-import { forgetScenarioRuntime, loadScenarios, runScenario, saveScenarios } from '../automation.ts';
+import { forgetScenarioRuntime, loadScenarios, runScenarioWithOutcome, saveScenarios } from '../automation.ts';
 import { AccError } from '../errors.ts';
 import { eventLog } from '../events.ts';
 import { asyncRoute, sendOk } from '../http.ts';
@@ -44,12 +44,6 @@ const triggerConfigSchema = z
       .object({
         event: z.enum(['connected', 'disconnected', 'changed']),
         ssid: z.string().trim().max(64, 'SSID длиннее 64 символов').optional(),
-      })
-      .optional(),
-    bluetooth: z
-      .object({
-        event: z.enum(['connected', 'disconnected']),
-        match: z.string().trim().max(64, 'Имя или MAC длиннее 64 символов').optional(),
       })
       .optional(),
     scenarioId: z.string().trim().max(40).optional(),
@@ -129,12 +123,6 @@ const TRIGGER_CATALOG: Array<{ value: ScenarioTriggerType; label: string; group:
     hint: 'Станция подключилась к сети, потеряла её или переключилась на другую. SSID можно оставить пустым.',
   },
   {
-    value: 'bluetooth',
-    label: 'Bluetooth-устройство',
-    group: 'Сеть',
-    hint: 'К станции подключилось или отключилось устройство. Совпадение по MAC или имени, пусто — любое.',
-  },
-  {
     value: 'schedule',
     label: 'Расписание',
     group: 'Время',
@@ -189,9 +177,6 @@ function validateTrigger(
     case 'wifi':
       require(config?.wifi, 'Укажите событие Wi-Fi');
       return;
-    case 'bluetooth':
-      require(config?.bluetooth, 'Укажите событие Bluetooth');
-      return;
     case 'scenario.done': {
       require(config?.scenarioId, 'Выберите сценарий, после которого запускаться');
       if (config?.scenarioId === scenarioId) {
@@ -201,13 +186,19 @@ function validateTrigger(
       if (!chain.some((scenario) => scenario.id === config?.scenarioId)) {
         throw new AccError('TRIGGER_CONFIG_INVALID', 'Сценарий-предшественник не найден', 400);
       }
-      // Two scenarios waiting on each other would keep handing the baton back and forth.
+      // Two scenarios waiting on each other would keep handing the baton back and forth. Walk the
+      // whole predecessor chain with a visited set — the old 16-hop cap let longer cycles slip by.
+      const visited = new Set<string>();
+      if (scenarioId) visited.add(scenarioId);
       let cursor = chain.find((scenario) => scenario.id === config?.scenarioId);
-      for (let hop = 0; hop < 16 && cursor?.trigger === 'scenario.done'; hop += 1) {
-        if (cursor.triggerConfig?.scenarioId === scenarioId) {
+      while (cursor) {
+        if (visited.has(cursor.id)) {
           throw new AccError('TRIGGER_CONFIG_INVALID', 'Получилась замкнутая цепочка сценариев', 400);
         }
+        visited.add(cursor.id);
+        if (cursor.trigger !== 'scenario.done') break;
         const nextId = cursor.triggerConfig?.scenarioId;
+        if (!nextId) break;
         cursor = chain.find((scenario) => scenario.id === nextId);
       }
       return;
@@ -357,7 +348,18 @@ automationRouter.delete(
 automationRouter.post(
   '/:id/run',
   asyncRoute(async (req, res) => {
-    const scenario = await runScenario(routeParam(req.params.id), 'manual');
-    sendOk(res, scenario);
+    const outcome = await runScenarioWithOutcome(routeParam(req.params.id), 'manual');
+    if (outcome.status === 'already-running') {
+      throw new AccError('SCENARIO_BUSY', 'Сценарий уже выполняется — дождитесь окончания', 409);
+    }
+    if (outcome.status === 'failed') {
+      throw new AccError(
+        'SCENARIO_FAILED',
+        outcome.error || 'Сценарий завершился ошибкой',
+        422,
+        { scenario: outcome.scenario },
+      );
+    }
+    sendOk(res, outcome.scenario, 202);
   }),
 );

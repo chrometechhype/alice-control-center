@@ -27,7 +27,7 @@ import { safeErrorMessage } from './util.ts';
 const MAX_SCENARIOS = 50;
 /** A scenario that runs for longer than this is a mistake, not an animation. */
 const MAX_STEP_SECONDS = 300;
-/** Wi-Fi, Bluetooth and volume change on their own schedule, so they are polled slower than metrics. */
+/** Wi-Fi and volume change on their own schedule, so they are polled slower than metrics. */
 const WATCH_INTERVAL_MS = 30_000;
 /** Chained scenarios stop here instead of walking a cycle forever. */
 const MAX_CHAIN_DEPTH = 4;
@@ -195,25 +195,6 @@ export function wifiTransitionMatches(
   return previousSsid !== nextSsid && nextSsid != null && textMatches(nextSsid, config.ssid);
 }
 
-export interface BluetoothDevice {
-  mac: string;
-  name: string;
-}
-
-/** A device is "matching" when its MAC or name contains the configured fragment. */
-export function bluetoothTransitionMatches(
-  previous: BluetoothDevice[],
-  next: BluetoothDevice[],
-  config: NonNullable<ScenarioTriggerConfig['bluetooth']>,
-): boolean {
-  const matches = (device: BluetoothDevice): boolean =>
-    !config.match || textMatches(`${device.mac} ${device.name}`, config.match);
-  if (config.event === 'connected') {
-    return next.some((device) => matches(device) && !previous.some((item) => item.mac === device.mac));
-  }
-  return previous.some((device) => matches(device) && !next.some((item) => item.mac === device.mac));
-}
-
 function ledRecipeFrames(step: Extract<ScenarioStep, { kind: 'led' }>): number[][][] {
   const zones = requireZones().length;
   const recipe = JSON.stringify({
@@ -351,10 +332,27 @@ async function executeScenario(scenario: AutomationScenario): Promise<string> {
   return notes.filter(Boolean).join(' · ');
 }
 
+export type ScenarioRunStatus = 'started' | 'already-running' | 'skipped' | 'failed';
+
+export interface ScenarioRunOutcome {
+  scenario: AutomationScenario;
+  status: ScenarioRunStatus;
+  error?: string;
+}
+
 export async function runScenario(
   scenarioId: string,
   reason: 'trigger' | 'manual',
 ): Promise<AutomationScenario> {
+  const outcome = await runScenarioWithOutcome(scenarioId, reason);
+  return outcome.scenario;
+}
+
+/** Same run as `runScenario`, but tells the caller whether it actually ran, was busy, or failed. */
+export async function runScenarioWithOutcome(
+  scenarioId: string,
+  reason: 'trigger' | 'manual',
+): Promise<ScenarioRunOutcome> {
   return runScenarioInternal(scenarioId, reason, 0);
 }
 
@@ -362,16 +360,17 @@ async function runScenarioInternal(
   scenarioId: string,
   reason: 'trigger' | 'manual',
   depth: number,
-): Promise<AutomationScenario> {
+): Promise<ScenarioRunOutcome> {
   const scenarios = loadScenarios();
   const scenario = scenarios.find((item) => item.id === scenarioId);
   if (!scenario) throw new AccError('SCENARIO_NOT_FOUND', 'Сценарий не найден', 404);
-  if (!scenario.enabled && reason === 'trigger') return scenario;
-  if (running.has(scenario.id)) return scenario;
+  if (!scenario.enabled && reason === 'trigger') return { scenario, status: 'skipped' };
+  if (running.has(scenario.id)) return { scenario, status: 'already-running' };
   const now = Date.now();
   if (reason === 'trigger' && now - (scenario.lastRunAt ?? 0) < scenario.cooldownSec * 1000) {
-    return scenario;
+    return { scenario, status: 'skipped' };
   }
+  let failure: string | undefined;
   running.add(scenario.id);
   let succeeded = false;
   try {
@@ -388,8 +387,9 @@ async function runScenarioInternal(
       details: { scenarioId: scenario.id, steps: scenario.steps.length, result },
     });
   } catch (error) {
+    failure = safeErrorMessage(error);
     scenario.lastRunAt = now;
-    scenario.lastResult = `Ошибка: ${safeErrorMessage(error)}`;
+    scenario.lastResult = `Ошибка: ${failure}`;
     eventLog.append({
       level: 'error',
       module: 'automation',
@@ -412,7 +412,9 @@ async function runScenarioInternal(
     }
   }
   if (depth < MAX_CHAIN_DEPTH) dispatchAfter(scenario, succeeded, depth);
-  return scenario;
+  return failure
+    ? { scenario, status: 'failed', error: failure }
+    : { scenario, status: 'started' };
 }
 
 /** `scenario.done` triggers: one scenario hands the baton to the next one. */
@@ -510,15 +512,12 @@ const WATCH_SCRIPT = [
   'done',
   '[ -z "$IFACE" ] && IFACE="wlan0"',
   'wpa_cli -i "$IFACE" status 2>/dev/null',
-  'echo @@BT',
-  'bluetoothctl devices Connected 2>/dev/null',
   'echo @@END',
 ].join('\n');
 
 interface StationWatch {
   volume: number | null;
   ssid: string | null;
-  bluetooth: BluetoothDevice[];
 }
 
 let lastWatch: StationWatch | null = null;
@@ -530,12 +529,7 @@ function readWatch(stdout: string): StationWatch {
   const scale = connectionManager.getInfo()?.volumeScale ?? null;
   const level = volume.raw != null && scale ? rawToPercent(scale, volume.raw) : volume.volumePct;
   const ssid = /^ssid=(.+)$/m.exec(sections.WIFI ?? '')?.[1]?.trim() ?? null;
-  const bluetooth: BluetoothDevice[] = [];
-  const device = /^Device ([0-9A-F:]{17}) (.+)$/gim;
-  for (let match = device.exec(sections.BT ?? ''); match; match = device.exec(sections.BT ?? '')) {
-    bluetooth.push({ mac: match[1].toUpperCase(), name: match[2].trim() });
-  }
-  return { volume: level == null ? null : Math.round(level), ssid, bluetooth };
+  return { volume: level == null ? null : Math.round(level), ssid };
 }
 
 async function pollStationState(): Promise<void> {
@@ -543,8 +537,7 @@ async function pollStationState(): Promise<void> {
   const scenarios = loadScenarios().filter((scenario) => scenario.enabled && scenario.triggerConfig);
   const volumes = scenarios.filter((scenario) => scenario.trigger === 'volume');
   const wifis = scenarios.filter((scenario) => scenario.trigger === 'wifi');
-  const bluetooths = scenarios.filter((scenario) => scenario.trigger === 'bluetooth');
-  if (!volumes.length && !wifis.length && !bluetooths.length) return;
+  if (!volumes.length && !wifis.length) return;
   const adapter = connectionManager.getAdapter();
   if (!adapter?.isConnected()) return;
   watchInFlight = true;
@@ -563,12 +556,6 @@ async function pollStationState(): Promise<void> {
     for (const scenario of wifis) {
       const config = scenario.triggerConfig?.wifi;
       if (config && wifiTransitionMatches(previous.ssid, next.ssid, config)) fire(scenario.id);
-    }
-    for (const scenario of bluetooths) {
-      const config = scenario.triggerConfig?.bluetooth;
-      if (config && bluetoothTransitionMatches(previous.bluetooth, next.bluetooth, config)) {
-        fire(scenario.id);
-      }
     }
   } catch {
     // Watchers are best effort: a missing wpa_cli or a busy station must not flood the journal.

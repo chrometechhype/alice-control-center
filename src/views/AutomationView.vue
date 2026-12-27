@@ -82,8 +82,6 @@ interface FormState {
   volumePercent: number;
   wifiEvent: NonNullable<ScenarioTriggerConfig['wifi']>['event'];
   wifiSsid: string;
-  bluetoothEvent: NonNullable<ScenarioTriggerConfig['bluetooth']>['event'];
-  bluetoothMatch: string;
   chainId: string;
   chainSuccessOnly: boolean;
   repeatWhileTrue: boolean;
@@ -112,11 +110,6 @@ const WIFI_EVENTS: Array<{ value: NonNullable<ScenarioTriggerConfig['wifi']>['ev
   { value: 'connected', label: 'подключилась к сети' },
   { value: 'disconnected', label: 'потеряла сеть' },
   { value: 'changed', label: 'переключилась на другую сеть' },
-];
-
-const BLUETOOTH_EVENTS: Array<{ value: NonNullable<ScenarioTriggerConfig['bluetooth']>['event']; label: string }> = [
-  { value: 'connected', label: 'устройство подключилось' },
-  { value: 'disconnected', label: 'устройство отключилось' },
 ];
 
 const EFFECTS: Array<{ value: SceneEffect; label: string }> = [
@@ -180,8 +173,6 @@ const form = reactive<FormState>({
   volumePercent: 80,
   wifiEvent: 'disconnected',
   wifiSsid: '',
-  bluetoothEvent: 'connected',
-  bluetoothMatch: '',
   chainId: '',
   chainSuccessOnly: false,
   repeatWhileTrue: false,
@@ -217,7 +208,6 @@ const EVENT_TRIGGERS: ScenarioTriggerType[] = [
   'device.disconnect',
   'station.reboot',
   'wifi',
-  'bluetooth',
   'scenario.done',
 ];
 const METRIC_TRIGGERS: ScenarioTriggerType[] = ['metrics', 'volume'];
@@ -401,12 +391,6 @@ function triggerDetail(scenario: AutomationScenario): string {
       const event = WIFI_EVENTS.find((item) => item.value === config.wifi?.event)?.label ?? config.wifi.event;
       return config.wifi.ssid ? `${event}: ${config.wifi.ssid}` : event;
     }
-    case 'bluetooth': {
-      if (!config?.bluetooth) return 'без события';
-      const event =
-        BLUETOOTH_EVENTS.find((item) => item.value === config.bluetooth?.event)?.label ?? config.bluetooth.event;
-      return config.bluetooth.match ? `${event}: ${config.bluetooth.match}` : event;
-    }
     case 'scenario.done': {
       const name = scenarios.value.find((item) => item.id === config?.scenarioId)?.name;
       return name ? `после «${name}»` : 'сценарий не выбран';
@@ -470,8 +454,6 @@ function resetForm(): void {
     volumePercent: 80,
     wifiEvent: 'disconnected',
     wifiSsid: '',
-    bluetoothEvent: 'connected',
-    bluetoothMatch: '',
     chainId: '',
     chainSuccessOnly: false,
     repeatWhileTrue: false,
@@ -505,8 +487,6 @@ function openEdit(scenario: AutomationScenario): void {
     volumePercent: config.volume?.percent ?? 80,
     wifiEvent: config.wifi?.event ?? 'disconnected',
     wifiSsid: config.wifi?.ssid ?? '',
-    bluetoothEvent: config.bluetooth?.event ?? 'connected',
-    bluetoothMatch: config.bluetooth?.match ?? '',
     chainId: config.scenarioId ?? '',
     chainSuccessOnly: config.onSuccessOnly ?? false,
     repeatWhileTrue: config.repeatWhileTrue ?? false,
@@ -599,8 +579,6 @@ function buildTriggerConfig(): ScenarioTriggerConfig | undefined {
       return { volume: { op: form.volumeOp, percent: Math.round(Number(form.volumePercent) || 0) } };
     case 'wifi':
       return { wifi: { event: form.wifiEvent, ssid: form.wifiSsid.trim() || undefined } };
-    case 'bluetooth':
-      return { bluetooth: { event: form.bluetoothEvent, match: form.bluetoothMatch.trim() || undefined } };
     case 'scenario.done':
       return { scenarioId: form.chainId, onSuccessOnly: form.chainSuccessOnly };
     default:
@@ -718,6 +696,8 @@ async function runNow(scenario: AutomationScenario): Promise<void> {
     pushToast(failed ? 'error' : 'ok', updated.lastResult || 'Сценарий выполнен');
   } catch (caught) {
     pushToast('error', errorMessage(caught));
+    // 409 busy / 422 failed: reload so the card shows the real lastResult and lock state.
+    void load();
   } finally {
     runningId.value = '';
   }
@@ -1030,19 +1010,6 @@ onMounted(() => {
             <div class="field">
               <label for="scenario-wifi-ssid">SSID (пусто — любая сеть)</label>
               <input id="scenario-wifi-ssid" v-model="form.wifiSsid" class="input" maxlength="64" placeholder="Например: Home" />
-            </div>
-          </template>
-
-          <template v-else-if="form.trigger === 'bluetooth'">
-            <div class="field">
-              <label for="scenario-bt-event">Событие</label>
-              <select id="scenario-bt-event" v-model="form.bluetoothEvent" class="select">
-                <option v-for="item in BLUETOOTH_EVENTS" :key="item.value" :value="item.value">{{ item.label }}</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="scenario-bt-match">Имя или MAC (пусто — любое устройство)</label>
-              <input id="scenario-bt-match" v-model="form.bluetoothMatch" class="input" maxlength="64" placeholder="Например: iPhone" />
             </div>
           </template>
 

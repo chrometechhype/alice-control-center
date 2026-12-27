@@ -35,12 +35,6 @@ export const router = createRouter({
       meta: { title: 'Wi-Fi', subtitle: 'Сети, пароли и переключение через wpa_cli без перезагрузки' },
     },
     {
-      path: '/bluetooth',
-      name: 'bluetooth',
-      component: () => import('./views/BluetoothView.vue'),
-      meta: { title: 'Bluetooth', subtitle: 'Адаптер, сканирование и подключение устройств' },
-    },
-    {
       path: '/files',
       name: 'files',
       component: () => import('./views/FilesView.vue'),
@@ -69,6 +63,18 @@ export const router = createRouter({
       name: 'alice',
       component: () => import('./views/AliceView.vue'),
       meta: { title: 'Алиса', subtitle: 'Локальные команды и плеер станции' },
+    },
+    {
+      path: '/scenes',
+      name: 'scenes',
+      component: () => import('./views/ScenesView.vue'),
+      meta: { title: 'Сцены', subtitle: 'Готовые настроения станции в одно нажатие' },
+    },
+    {
+      path: '/timers',
+      name: 'timers',
+      component: () => import('./views/TimersView.vue'),
+      meta: { title: 'Таймеры и напоминания', subtitle: 'Таймер сна и голосовые напоминания Алисы' },
     },
     {
       path: '/events',

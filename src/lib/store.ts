@@ -14,6 +14,7 @@ import type {
   PublicSettings,
   RepoInsights,
   ThemeMode,
+  TimerState,
   WsMessage,
 } from '@shared/types';
 import { api, errorMessage } from './api';
@@ -48,6 +49,7 @@ export const store = reactive({
   presence: { online: null as number | null, viewers: null as number | null, windowSec: 600 },
   wsState: 'offline' as 'offline' | 'connecting' | 'online',
   nowPlaying: null as NowPlayingStatus | null,
+  timers: null as TimerState | null,
   theme: 'light' as 'light' | 'dark',
   themeMode: 'system' as ThemeMode,
   toasts: [] as ToastItem[],
@@ -83,8 +85,8 @@ let wsFailures = 0;
 let wakeBound = false;
 
 const THEME_META: Record<'light' | 'dark', string> = {
-  light: '#fffaf7',
-  dark: '#17110e',
+  light: '#f4f5f7',
+  dark: '#0b0c0e',
 };
 
 function resolveTheme(mode: ThemeMode): 'light' | 'dark' {
@@ -289,6 +291,16 @@ export async function refreshMetrics(): Promise<void> {
  * ALSA `Master` is also what Alice changes with her voice, so the panel re-reads it instead of
  * trusting the last value it wrote.
  */
+export async function refreshTimers(): Promise<TimerState | null> {
+  try {
+    const state = await api.get<TimerState>('/timers');
+    store.timers = state;
+    return state;
+  } catch {
+    return null;
+  }
+}
+
 export async function refreshAudio(): Promise<void> {
   // A snapshot landing mid-adjustment would answer later with the older volume and yank the
   // slider back; while the user is setting it, the poll keeps out of the way.
@@ -399,6 +411,22 @@ function handleWsMessage(raw: string): void {
     }
     case 'now-playing': {
       store.nowPlaying = message.data as NowPlayingStatus | null;
+      break;
+    }
+    case 'timers': {
+      store.timers = message.data as TimerState;
+      break;
+    }
+    case 'reminder': {
+      const fired = message.data as { text?: string; ok?: boolean; error?: string };
+      if (fired?.ok) pushToast('ok', `Напоминание отправлено Алисе: «${(fired.text ?? '').slice(0, 80)}»`);
+      else pushToast('error', fired?.error || 'Напоминание не удалось отправить');
+      break;
+    }
+    case 'sleep-done': {
+      const done = message.data as { label?: string; ok?: boolean; error?: string };
+      if (done?.ok) pushToast('info', 'Таймер сна сработал — воспроизведение на паузе');
+      else pushToast('error', done?.error || 'Таймер сна сработал, но пауза не прошла');
       break;
     }
     case 'event': {
@@ -513,6 +541,7 @@ export async function bootstrapApp(): Promise<void> {
     refreshEvents(),
     refreshBackups(),
     refreshAudio(),
+    refreshTimers(),
   ]);
   connectWs();
 }
@@ -618,6 +647,8 @@ export async function logout(): Promise<void> {
   store.settings = null;
   store.backups = [];
   store.events = [];
+  store.timers = null;
+  store.nowPlaying = null;
   store.auth = { ...store.auth, authenticated: false };
   pushToast('info', 'Вы вышли из панели');
 }

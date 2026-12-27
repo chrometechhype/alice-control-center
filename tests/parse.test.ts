@@ -1,16 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bluetoothPairedFilterWorks,
-  bluezDevicePath,
-  btBatchCommand,
-  btFailureText,
   computeCpuPct,
   dirTreeCommand,
   dirWalkCommand,
-  explainBtFailure,
   guessModel,
-  parseBluetoothctlShow,
-  parseBtBatch,
   parseDf,
   parseDirWalk,
   parseSections,
@@ -87,147 +80,6 @@ describe('computeCpuPct', () => {
   it('returns null without a previous sample or delta', () => {
     expect(computeCpuPct(null, { total: 10, idle: 5 })).toBeNull();
     expect(computeCpuPct({ total: 100, idle: 40 }, { total: 100, idle: 40 })).toBeNull();
-  });
-});
-
-describe('parseBluetoothctlShow', () => {
-  it('reads controller fields', () => {
-    const text = [
-      'Controller 00:11:22:33:44:55 (public)',
-      '\tName: Yandex-Station',
-      '\tAlias: Station',
-      '\tPowered: yes',
-      '\tDiscoverable: no',
-      '\tPairable: yes',
-    ].join('\n');
-    expect(parseBluetoothctlShow(text)).toEqual({
-      alias: 'Station',
-      name: 'Yandex-Station',
-      powered: true,
-      discoverable: false,
-      pairable: true,
-      address: '00:11:22:33:44:55',
-    });
-  });
-});
-
-describe('parseBtBatch', () => {
-  it('runs bluetoothctl for every part, not just the first one', () => {
-    const command = btBatchCommand();
-    const calls = command.split(';').map((part) => part.trim()).filter((part) => part.startsWith('bluetoothctl'));
-    expect(calls).toEqual([
-      'bluetoothctl devices',
-      'bluetoothctl devices Paired',
-      'bluetoothctl devices Connected',
-    ]);
-    // The caller prefixes «bluetoothctl» to the whole line, so the first part is a bare `show`.
-    expect(command.startsWith('show;')).toBe(true);
-  });
-
-  it('splits the single bluetoothctl exec back into its four answers', () => {
-    const batch = [
-      'Controller 11:22:33:44:55:66 (public)',
-      '\tName: Алисонька',
-      '\tPowered: yes',
-      '@@ACC_DEVICES@@',
-      'Device AA:BB:CC:11:22:33 Redmi Buds 6 Play',
-      '@@ACC_PAIRED@@',
-      '@@ACC_CONNECTED@@',
-    ].join('\n');
-    const parts = parseBtBatch(batch);
-    expect(parts.show).toContain('Алисонька');
-    expect(parts.known.trim()).toBe('Device AA:BB:CC:11:22:33 Redmi Buds 6 Play');
-    // Listed but not bonded: the pairing the column lost after a reboot looks exactly like this.
-    expect(parts.paired.trim()).toBe('');
-    expect(parts.connected.trim()).toBe('');
-  });
-
-  it('tolerates a truncated answer instead of throwing', () => {
-    expect(parseBtBatch('Controller 00:11:22:33:44:55').paired).toBe('');
-  });
-
-  it('notices an old bluetoothctl that prints its usage instead of the paired list', () => {
-    expect(bluetoothPairedFilterWorks(parseBtBatch('show\n@@ACC_DEVICES@@\nDevice 1\n@@ACC_PAIRED@@\nToo many arguments\n@@ACC_CONNECTED@@\n')))
-      .toBe(false);
-    expect(bluetoothPairedFilterWorks(parseBtBatch('show\n@@ACC_DEVICES@@\n@@ACC_PAIRED@@\n@@ACC_CONNECTED@@\n'))).toBe(true);
-  });
-});
-
-describe('bluezDevicePath', () => {
-  it('builds the BlueZ object path from the controller and the address', () => {
-    expect(bluezDevicePath('hci0', 'a0:90:b5:7e:e4:94')).toBe('/org/bluez/hci0/dev_A0_90_B5_7E_E4_94');
-    expect(bluezDevicePath('hci1', 'AA:BB:CC:11:22:33')).toBe('/org/bluez/hci1/dev_AA_BB_CC_11_22_33');
-  });
-
-  it('falls back to hci0 when the probe did not name a controller', () => {
-    expect(bluezDevicePath(undefined, 'AA:BB:CC:11:22:33')).toBe('/org/bluez/hci0/dev_AA_BB_CC_11_22_33');
-    expect(bluezDevicePath('../../etc', 'AA:BB:CC:11:22:33')).toBe('/org/bluez/hci0/dev_AA_BB_CC_11_22_33');
-  });
-});
-
-describe('btFailureText', () => {
-  it('returns the failing line instead of the prompt tail', () => {
-    const output = [
-      'Waiting to connect to bluetoothd...\r[bluetooth]#            \b\b\bagent NoInputNoOutput',
-      'Failed to register agent object',
-      '[bluetooth]# default-agent',
-      'No agent is registered',
-      '[bluetooth]#',
-    ].join('\n');
-    expect(btFailureText(output)).toBe('Failed to register agent object');
-  });
-
-  it('is empty when there is nothing but prompts', () => {
-    expect(btFailureText('[bluetooth]# [bluetooth]#')).toBe('');
-  });
-});
-
-describe('explainBtFailure', () => {
-  it('turns the BlueZ «not available» line into a next action', () => {
-    const explained = explainBtFailure(
-      'Attempt to connect to AA:BB:CC:11:22:33: Failed: Device AA:BB:CC:11:22:33 not available',
-      'AA:BB:CC:11:22:33',
-    );
-    expect(explained).toContain('AA:BB:CC:11:22:33');
-    expect(explained).toContain('Сканировать');
-    expect(explained).not.toMatch(/not available/i);
-  });
-
-  it('says so when the device is already paired', () => {
-    expect(explainBtFailure('Failed to pair: org.bluez.Error.AlreadyExists', 'AA:BB:CC:11:22:33'))
-      .toContain('уже сопряжено');
-  });
-
-  it('keeps an unknown line visible rather than inventing a reason', () => {
-    expect(explainBtFailure('Some weird kernel message', 'AA:BB')).toContain('Some weird kernel message');
-  });
-
-  it('never shows a bare bluetoothctl prompt as the reason', () => {
-    const explained = explainBtFailure('[bluetooth]# [bluetooth]#', 'AA:BB');
-    expect(explained).not.toContain('[bluetooth]');
-    expect(explained).toContain('не ответило');
-  });
-
-  it('explains a device that aborts the link itself', () => {
-    const explained = explainBtFailure(
-      'Error org.bluez.Error.Failed: le-connection-abort-by-local',
-      'AA:BB:CC:11:22:33',
-    );
-    expect(explained).toContain('оборвало подключение');
-    expect(explained).toContain('сопряжения');
-  });
-
-  it('has no English left in the Russian strings', () => {
-    for (const raw of [
-      'not powered',
-      'org.bluez.Error.AuthenticationRejected',
-      'connect timed out',
-      'Device XX no such device',
-      'Not connected',
-      'Operation already in progress',
-    ]) {
-      expect(explainBtFailure(raw, 'AA:BB:CC:11:22:33')).toMatch(/[а-я]/);
-    }
   });
 });
 

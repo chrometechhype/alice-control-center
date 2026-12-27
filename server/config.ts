@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import type {
   AiConfig,
   AppSettings,
@@ -13,12 +14,13 @@ import type {
 import { AI_PROVIDER_PRESETS } from '../shared/types.ts';
 import { panelAddresses } from './lanAccess.ts';
 
-export const projectRoot = process.cwd();
+export const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const dataDir = path.resolve(process.env.ACC_DATA_DIR ?? path.join(projectRoot, 'data'));
 export const backupsDir = path.join(dataDir, 'backups');
 export const tmpDir = path.join(dataDir, 'tmp');
 export const uploadsDir = path.join(dataDir, 'uploads');
 export const configFile = path.join(dataDir, 'config.json');
+export const timersFile = path.join(dataDir, 'timers.json');
 
 /**
  * The APK bakes this in. Everything the panel can only do on a computer — run adb or ffmpeg, download
@@ -30,7 +32,7 @@ export const ledPresetsFile = path.join(dataDir, 'led-presets.json');
 export const scenariosFile = path.join(dataDir, 'scenarios.json');
 
 const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'light',
+  theme: 'dark',
   pollIntervalMs: 5000,
   lanAccess: false,
   autoConnect: true,
@@ -42,6 +44,8 @@ interface PersistedConfig {
   lanToken?: string;
   ai?: AiConfig;
   owner?: boolean;
+  /** Bumped whenever LAN sessions must die (LAN access toggled): old cookies stop verifying. */
+  sessionEpoch?: number;
 }
 
 export function ownerMode(): boolean {
@@ -65,6 +69,7 @@ export function loadConfig(): PersistedConfig {
       lanToken: raw.lanToken,
       ai: raw.ai,
       owner: raw.owner === true,
+      sessionEpoch: typeof raw.sessionEpoch === 'number' ? raw.sessionEpoch : 0,
     };
   } catch (error) {
     if (fs.existsSync(configFile)) {
@@ -88,9 +93,23 @@ export function loadConfig(): PersistedConfig {
 
 export function saveConfig(config: PersistedConfig): void {
   ensureDataDirs();
-  const tmp = `${configFile}.tmp`;
+  // Unique temp name: two concurrent writers (token rotate + connection save) must not share a
+  // temp file and rename a half-written config over the live one.
+  const tmp = `${configFile}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(config, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, configFile);
+}
+
+export function getSessionEpoch(): number {
+  return loadConfig().sessionEpoch ?? 0;
+}
+
+/** Invalidates every issued remote session cookie; called when LAN access changes state. */
+export function bumpSessionEpoch(): number {
+  const config = loadConfig();
+  config.sessionEpoch = (config.sessionEpoch ?? 0) + 1;
+  saveConfig(config);
+  return config.sessionEpoch;
 }
 
 export function getSettings(): AppSettings {

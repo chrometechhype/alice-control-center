@@ -6,7 +6,6 @@ import {
   parseCpuCores,
   parseCpuModel,
   parseDf,
-  parseHciConfig,
   parseIpAddress,
   parseLedZones,
   parseMeminfo,
@@ -54,9 +53,6 @@ echo @@LEDS
 ls /sys/class/leds 2>/dev/null
 echo @@LEDTRIG
 for l in /sys/class/leds/*; do [ -e "$l/trigger" ] || continue; n=\${l##*/}; echo "$n|$(cat $l/trigger 2>/dev/null)"; break; done
-echo @@BLUETOOTH
-ls /sys/class/bluetooth 2>/dev/null
-hciconfig -a 2>/dev/null
 echo @@WIFI
 cat /proc/net/wireless 2>/dev/null
 echo @@TOOLS
@@ -65,8 +61,6 @@ command -v yse 2>/dev/null
 command -v socat 2>/dev/null
 command -v ffmpeg 2>/dev/null
 command -v amixer 2>/dev/null
-command -v bluetoothctl 2>/dev/null
-command -v hciconfig 2>/dev/null
 command -v adb 2>/dev/null
 ls -l /data/opt/bin/fastfetch 2>/dev/null
 ls -l /data/opt/bin/yse 2>/dev/null
@@ -164,15 +158,6 @@ export async function runProbe(adapter: StationAdapter): Promise<ProbeResult> {
     ? triggerRaw.split(/\s+/).map((item) => item.replace(/[[\]]/g, '')).filter(Boolean)
     : [];
 
-  const bluetoothSection = sections.BLUETOOTH ?? '';
-  const hci = parseHciConfig(bluetoothSection);
-  const sysfsBluetooth = bluetoothSection
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => /^hci\d+$/.test(line));
-  const hasBluetooth = Boolean(hci.adapter) || sysfsBluetooth.length > 0;
-  const btAdapter = hci.adapter ?? sysfsBluetooth[0] ?? null;
-
   const toolsSection = sections.TOOLS ?? '';
   const toolLines = toolsSection.split('\n').map((line) => line.trim()).filter(Boolean);
   const fastfetchPath =
@@ -188,8 +173,6 @@ export async function runProbe(adapter: StationAdapter): Promise<ProbeResult> {
   const hasSocat = toolLines.some((line) => line.endsWith('/socat'));
   const hasFfmpegOnDevice = toolLines.some((line) => line.endsWith('/ffmpeg'));
   const hasAmixer = toolLines.some((line) => line.endsWith('/amixer'));
-  const hasBluetoothctl = toolLines.some((line) => line.endsWith('/bluetoothctl'));
-  const hasHciconfig = toolLines.some((line) => line.endsWith('/hciconfig'));
 
   const yamRaw = sections.YAM ?? '';
   const yam = parseYamStatus(yamRaw);
@@ -230,7 +213,6 @@ export async function runProbe(adapter: StationAdapter): Promise<ProbeResult> {
   const sensors = (sections.SENSORS ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
 
   if (!fastfetchPath) warnings.push('Fastfetch не установлен — доступна штатная системная диагностика');
-  if (!hasBluetooth) warnings.push('Bluetooth-адаптер не обнаружен в системе');
   if (!ledZones.length) warnings.push('Управляемые LED через sysfs не обнаружены');
   if (!yamDir) warnings.push('YAM не установлен на устройстве');
   if (!adbRunning) warnings.push('ADB-демон на устройстве не запущен');
@@ -275,18 +257,6 @@ export async function runProbe(adapter: StationAdapter): Promise<ProbeResult> {
               height: fbResolution ? Number(fbResolution[2]) : null,
             }
           : null,
-      },
-    ),
-    bluetooth: capability(
-      hasBluetooth,
-      hasBluetooth ? undefined : 'Bluetooth-адаптер отсутствует',
-      {
-        adapter: btAdapter,
-        powered: hci.powered,
-        name: hci.name,
-        alias: hci.name,
-        address: hci.address,
-        tool: hasBluetoothctl ? 'bluetoothctl' : hasHciconfig ? 'hciconfig' : null,
       },
     ),
     logs: capability(logFiles.length > 0, logFiles.length ? undefined : 'Логи демонов не найдены', {

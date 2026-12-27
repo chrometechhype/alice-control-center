@@ -109,15 +109,6 @@ export interface LedCapabilityDetails {
   framebuffer?: { device: string; width: number | null; height: number | null } | null;
 }
 
-export interface BluetoothCapabilityDetails {
-  adapter?: string | null;
-  powered?: boolean | null;
-  name?: string | null;
-  alias?: string | null;
-  address?: string | null;
-  tool?: string | null;
-}
-
 export interface LogsCapabilityDetails {
   files?: string[];
 }
@@ -169,7 +160,6 @@ export interface Capabilities {
   sftp: Capability;
   sounds: Capability & { details?: SoundCapabilityDetails };
   led: Capability & { details?: LedCapabilityDetails };
-  bluetooth: Capability & { details?: BluetoothCapabilityDetails };
   logs: Capability & { details?: LogsCapabilityDetails };
   fastfetch: Capability & { details?: FastfetchCapabilityDetails };
   yam: Capability & { details?: YamCapabilityDetails };
@@ -421,18 +411,6 @@ export interface LedFrame {
   zones: [number, number, number][];
 }
 
-export interface BluetoothStatus {
-  adapter: string | null;
-  powered: boolean | null;
-  name: string | null;
-  alias: string | null;
-  address: string | null;
-  discoverable: boolean | null;
-  pairable: boolean | null;
-  connectedDevice: string | null;
-  raw: string;
-}
-
 export type WifiSecurity = 'open' | 'wep' | 'wpa' | 'wpa2' | 'wpa3' | 'enterprise';
 
 /** One `network={…}` block of the station's wpa_supplicant.conf. */
@@ -511,8 +489,79 @@ export interface SetupProbeResult {
 }
 
 export interface WsMessage {
-  type: 'metrics' | 'event' | 'connection' | 'capabilities' | 'hello' | 'now-playing';
+  type:
+    | 'metrics'
+    | 'event'
+    | 'connection'
+    | 'capabilities'
+    | 'hello'
+    | 'now-playing'
+    | 'timers'
+    | 'reminder'
+    | 'sleep-done';
   data: unknown;
+}
+
+/** A «засыпай» countdown: when it hits zero the panel pauses Alice's playback. */
+export interface SleepTimer {
+  endsAt: number;
+  label: string;
+  createdAt: number;
+}
+
+export interface Reminder {
+  id: string;
+  text: string;
+  /** Next fire time (ms since epoch). */
+  at: number;
+  repeat: 'once' | 'daily';
+  createdAt: number;
+}
+
+export interface TimerState {
+  sleep: SleepTimer | null;
+  reminders: Reminder[];
+  now: number;
+}
+
+export type SceneStepKind = 'volume' | 'mute' | 'led' | 'say' | 'pause' | 'ledOff';
+
+export interface SceneStep {
+  kind: SceneStepKind;
+  /** Target volume percentage for `volume`. */
+  volumePct?: number;
+  /** LED effect / colors for `led`. */
+  effect?: SceneEffect;
+  colors?: string[];
+  fps?: number;
+  seconds?: number;
+  /** Spoken line for `say`. */
+  text?: string;
+  /** Sound file for `sound` — reserved. */
+  mood?: SpeechMood;
+}
+
+export interface SceneDefinition {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  accent: string;
+  steps: SceneStep[];
+}
+
+export interface SceneStepResult {
+  kind: SceneStepKind;
+  ok: boolean;
+  message: string;
+}
+
+export interface SceneRunResult {
+  sceneId: string;
+  name: string;
+  ranAt: number;
+  ok: boolean;
+  steps: SceneStepResult[];
 }
 
 /** Что станция играет прямо сейчас — для статус-бара воспроизведения. */
@@ -535,6 +584,7 @@ export interface AlicePlayerStatus {
   nowPlaying: NowPlayingStatus | null;
   lastAction: string | null;
   lastActionAt: number | null;
+  paused: boolean;
   localOnly: boolean;
 }
 
@@ -569,7 +619,6 @@ export const SCENARIO_TRIGGERS = [
   'interval',
   'volume',
   'wifi',
-  'bluetooth',
   'scenario.done',
 ] as const;
 export type ScenarioTriggerType = (typeof SCENARIO_TRIGGERS)[number];
@@ -591,8 +640,6 @@ export interface ScenarioTriggerConfig {
   volume?: { op: '>' | '<'; percent: number };
   /** `wifi`: a named network appears, disappears, or the station switches to another one. */
   wifi?: { event: 'connected' | 'disconnected' | 'changed'; ssid?: string };
-  /** `bluetooth`: a device whose MAC or name contains `match` connects or goes away. */
-  bluetooth?: { event: 'connected' | 'disconnected'; match?: string };
   /** `scenario.done`: the scenario that has to finish first. */
   scenarioId?: string;
   /** `scenario.done`: skip the chain when the previous scenario failed. */

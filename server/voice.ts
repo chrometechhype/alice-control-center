@@ -3,7 +3,6 @@ import path from 'node:path';
 import type { StationAdapter } from './adapters/StationAdapter.ts';
 import { AccError } from './errors.ts';
 import { isStationWav, MAX_SOURCE_BYTES, stationWavSeconds, toStationWav } from './audioConvert.ts';
-import { audioRouteState } from './audioRoute.ts';
 
 /**
  * One-shot playback: the panel puts a file into /tmp, plays it and removes it in the same remote
@@ -24,39 +23,41 @@ export function quote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-let cachedPlayers: string[] | null = null;
-let cachedAdapter: StationAdapter | null = null;
+/** Per-adapter cache: a reconnect builds a new adapter object, which must not inherit stale results. */
+const playersCache = new WeakMap<StationAdapter, string[]>();
 
 export async function findPlayers(adapter: StationAdapter): Promise<string[]> {
-  if (cachedPlayers && cachedAdapter === adapter) return cachedPlayers;
+  const cached = playersCache.get(adapter);
+  if (cached) return cached;
   const probe = PLAYERS.map((bin) => `command -v ${bin} 2>/dev/null`).join('\n');
   const result = await adapter.exec(probe, { timeoutMs: 8000, maxBytes: 4000 });
   const found = result.stdout
     .split('\n')
     .map((line) => line.trim().toLowerCase())
     .filter(Boolean);
-  cachedAdapter = adapter;
-  cachedPlayers = PLAYERS.filter((bin) => found.some((line) => line.endsWith(`/${bin}`) || line === bin));
-  return cachedPlayers;
+  const players = PLAYERS.filter((bin) => found.some((line) => line.endsWith(`/${bin}`) || line === bin));
+  playersCache.set(adapter, players);
+  return players;
 }
 
-export function commandFor(player: string, file: string, limitSeconds: number, device?: string): string {
+export function commandFor(player: string, file: string, limitSeconds: number): string {
   const target = quote(file);
   switch (player) {
     case 'ffplay':
       return `ffplay -nodisp -autoexit -t ${limitSeconds} -loglevel quiet ${target}`;
     case 'mpv':
-      return `mpv --no-video --really-quiet --length-limit=${limitSeconds} ${target}`;
+      return `mpv --no-video --really-quiet --length=${limitSeconds} ${target}`;
     case 'paplay':
       return `paplay ${target}`;
     case 'aplay':
       // Without -d a broken clip would hold the channel until the SSH timeout fires.
-      // -D selects the panel's own FIFO while headphones are routed, otherwise the station default.
-      return device
-        ? `aplay -q -D ${device} -d ${limitSeconds} ${target}`
-        : `aplay -q -d ${limitSeconds} ${target}`;
-    case 'gstreamer':
-      return `gst-launch-1.0 -q filesrc location=${target} ! decodebin ! audioconvert ! autoaudiosink`;
+      return `aplay -q -d ${limitSeconds} ${target}`;
+    case 'gstreamer': {
+      // gst-launch has no duration flag, so busybox timeout bounds the pipeline instead.
+      // busybox timeout takes seconds as a bare number on older firmware and refuses the `s` suffix.
+      const timer = `timeout ${Math.max(1, Math.ceil(limitSeconds))} `;
+      return `${timer}gst-launch-1.0 -q filesync=false filesrc location=${target} ! decodebin ! audioconvert ! autoaudiosink`;
+    }
     default:
       throw new AccError('NO_AUDIO_PLAYER', `Неизвестный плеер ${player}`, 500);
   }
@@ -100,10 +101,9 @@ async function run(
 }
 
 /**
- * A clip can be a few minutes long, and on the routed path several overlapping aplay processes would
- * write into the same named pipe at once, interleaving bytes. Everything that plays through the
- * panel therefore goes through one queue. A long background clip keeps its turn for its expected
- * duration (capped at ten minutes) instead of letting the next clip jump into the middle of it.
+ * Everything that plays through the panel goes through one queue: overlapping clips would stack on
+ * the single ALSA card. A long background clip keeps its turn for its expected duration (capped at
+ * ten minutes) instead of letting the next clip jump into the middle of it.
  */
 let clipTail: Promise<void> = Promise.resolve();
 
@@ -129,12 +129,6 @@ async function queued<T>(task: () => Promise<T>, holdAfter?: (value: T) => numbe
   }
 }
 
-function missingClipDevice(message: string): boolean {
-  return /Unknown PCM|audio open error|No such file or directory|cannot open slave|Invalid argument/i.test(
-    message,
-  );
-}
-
 async function playBufferNow(
   adapter: StationAdapter,
   source: Buffer,
@@ -155,9 +149,8 @@ async function playBufferNow(
   let seconds = alreadyPcm ? stationWavSeconds(source) : 0;
   let converted = false;
   if (!flexible) {
-    // A raw-PCM-only station must play through aplay, which both accepts our WAV and supports the
-    // dedicated acc_clip PCM while headphones are routed. paplay cannot be steered away from the
-    // voice FIFO, so it is only a fallback when aplay is absent.
+    // A raw-PCM-only station must play through aplay, which accepts our WAV; when aplay is absent
+    // paplay is the fallback.
     player = players.includes('aplay') ? 'aplay' : players[0];
     if (!alreadyPcm) {
       const prepared = await toStationWav(source);
@@ -169,26 +162,13 @@ async function playBufferNow(
   // Two overlapping plays in the same millisecond must not share a temp file; the random suffix
   // keeps the second write from clobbering (and the second rm from deleting) the first.
   const file = `${TEMP_DIR}/acc-play-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}.${converted ? 'wav' : ext}`;
-  const route = player === 'aplay' ? await audioRouteState(adapter, 5_000).catch(() => null) : null;
-  // While the unified headphone route is active, default playback is Alice's voice FIFO. Clips need
-  // their own PCM so a simultaneous reply does not corrupt bytes in the same pipe.
-  const devices: Array<string | undefined> = route?.on ? ['acc_clip', undefined] : [undefined];
   let played: { result: 'ok' | 'failed' | 'background'; message: string } | null = null;
   let playError: unknown = null;
   try {
-    for (let attempt = 0; attempt < devices.length; attempt += 1) {
-      await adapter.writeFile(file, data, 0o600);
-      // A subshell so the cleanup runs and `exit` leaves the outer shell alive to report the code.
-      const command = `( ${commandFor(player, file, playLimit(seconds), devices[attempt])}; rc=$?; rm -f ${quote(file)}; exit $rc )`;
-      played = await run(adapter, command, seconds);
-      if (played.result !== 'failed') break;
-      if (devices[attempt] && missingClipDevice(played.message)) {
-        // A stale route cache or an older station layout without acc_clip: fall back to the default
-        // PCM, which still goes through the mixer's voice FIFO while the route is up.
-        continue;
-      }
-      break;
-    }
+    await adapter.writeFile(file, data, 0o600);
+    // A subshell so the cleanup runs and `exit` leaves the outer shell alive to report the code.
+    const command = `( ${commandFor(player, file, playLimit(seconds))}; rc=$?; rm -f ${quote(file)}; exit $rc )`;
+    played = await run(adapter, command, seconds);
   } catch (error) {
     playError = error;
     throw error;

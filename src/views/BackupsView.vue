@@ -414,13 +414,13 @@ onMounted(() => {
       </template>
     </Modal>
 
-    <Modal :open="configOpen" title="Бэкап конфигурации" subtitle="Файлы Quasar, ALSA и Bluetooth" @close="configOpen = false">
+    <Modal :open="configOpen" title="Бэкап конфигурации" subtitle="Файлы Quasar, ALSA и устройства" @close="configOpen = false">
       <div class="stack" style="gap: 14px">
         <div class="alert alert--info">
           <Info :size="15" />
           <div>
             ACC прочитает только существующие файлы из фиксированного списка: quasar.cfg, launch.json,
-            asound.conf, main.conf и файлы устройств в /data/quasar. Ничего не изменяется.
+            asound.conf и файлы устройств в /data/quasar. Ничего не изменяется.
           </div>
         </div>
         <div class="field">

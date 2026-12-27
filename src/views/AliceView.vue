@@ -8,8 +8,10 @@ import {
   Mic,
   Music2,
   Pause,
+  Play,
   RefreshCw,
   Send,
+  Square,
   ExternalLink,
 } from '@lucide/vue';
 import type { AlicePlayerStatus, AliceTrackLogInfo } from '@shared/types';
@@ -77,7 +79,9 @@ async function send(text?: string): Promise<void> {
   }
 }
 
-async function player(action: 'play_pause' | 'pause' | 'next' | 'prev'): Promise<void> {
+type PlayerAction = 'play_pause' | 'play' | 'pause' | 'stop' | 'next' | 'prev';
+
+async function player(action: PlayerAction): Promise<void> {
   playerBusy.value = action;
   try {
     await api.post('/alice/player', { action });
@@ -178,7 +182,12 @@ onUnmounted(() => {
         <article class="card">
           <div class="card-title"><Music2 :size="15" /> Плеер станции</div>
           <div class="mt-12">
-            <div class="stat-label">Сейчас играет</div>
+            <div class="row" style="gap: 8px; align-items: center">
+              <div class="stat-label">Сейчас играет</div>
+              <span v-if="status?.nowPlaying" class="pill" :class="status.paused ? 'pill--warn' : 'pill--ok'">
+                {{ status.paused ? 'На паузе' : 'Играет' }}
+              </span>
+            </div>
             <div style="font-size: 20px; font-weight: 700; margin-top: 4px">
               {{ status?.nowPlaying?.title || 'Станция не играет через панель' }}
             </div>
@@ -227,13 +236,23 @@ onUnmounted(() => {
             </button>
             <button class="btn btn--primary" :disabled="Boolean(playerBusy)" title="Пауза или продолжить" @click="player('play_pause')">
               <LoaderCircle v-if="playerBusy === 'play_pause'" :size="15" class="spin" />
-              <Pause v-else :size="15" />
-              Пауза / продолжить
+              <component :is="status?.paused ? Play : Pause" v-else :size="15" />
+              {{ status?.paused ? 'Продолжить' : 'Пауза' }}
+            </button>
+            <button class="btn" :disabled="Boolean(playerBusy)" title="Продолжить воспроизведение" @click="player('play')">
+              <LoaderCircle v-if="playerBusy === 'play'" :size="15" class="spin" />
+              <Play v-else :size="15" />
+              Играть
             </button>
             <button class="btn" :disabled="Boolean(playerBusy)" title="Следующий трек" @click="player('next')">
               <LoaderCircle v-if="playerBusy === 'next'" :size="15" class="spin" />
               <ArrowRight v-else :size="15" />
               Вперёд
+            </button>
+            <button class="btn btn--ghost" :disabled="Boolean(playerBusy)" title="Остановить воспроизведение" @click="player('stop')">
+              <LoaderCircle v-if="playerBusy === 'stop'" :size="15" class="spin" />
+              <Square v-else :size="15" />
+              Стоп
             </button>
           </div>
 

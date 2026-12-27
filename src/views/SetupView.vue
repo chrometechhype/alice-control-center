@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   ArrowRight,
   AudioLines,
-  Bluetooth,
   Check,
   Download,
   Info,
@@ -134,14 +133,6 @@ const capabilityRows = computed(() => {
       text: caps.led.available
         ? `${ledZones?.length ?? 0} зон · ${caps.led.details?.kind ?? 'sysfs'}`
         : caps.led.reason || 'Недоступно',
-    },
-    {
-      label: 'Bluetooth',
-      icon: Bluetooth,
-      ok: caps.bluetooth.available,
-      text: caps.bluetooth.available
-        ? `${caps.bluetooth.details?.tool ?? 'bluetoothctl'} · ${caps.bluetooth.details?.adapter ?? 'адаптер'}`
-        : caps.bluetooth.reason || 'Недоступно',
     },
     {
       label: 'Файлы (SFTP)',

@@ -103,7 +103,7 @@ await evaluate(`(async () => {
     uptimeSec: 120, ip: '192.168.1.42', wifiRssi: -42, deviceId: 'DEMO', collectedAt: Date.now(),
   };
   m.store.capabilities = {
-    system: { available: true }, sftp: off, sounds: off, led, bluetooth: off, logs: off,
+    system: { available: true }, sftp: off, sounds: off, led, logs: off,
     fastfetch: off, yam: off, adb: off, thermal: off, sensors: off, audio: off, framebuffer: off, yse: off,
   };
   m.store.metrics = [];

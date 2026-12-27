@@ -6,9 +6,11 @@ const BASE = 'http://localhost:5173';
 const ROUTES = [
   ['dashboard', '/'],
   ['system', '/system'],
+  ['scenes', '/scenes'],
+  ['timers', '/timers'],
+  ['alice', '/alice'],
   ['sounds', '/sounds'],
   ['led', '/led'],
-  ['bluetooth', '/bluetooth'],
   ['files', '/files'],
   ['terminal', '/terminal'],
   ['backups', '/backups'],

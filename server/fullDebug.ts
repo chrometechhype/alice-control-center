@@ -198,13 +198,6 @@ export const FULL_DEBUG_COMMANDS: DebugCommand[] = [
     maxBytes: 100_000,
   },
   {
-    key: 'bluetooth',
-    title: 'Bluetooth',
-    command: 'hciconfig -a 2>/dev/null; bluetoothctl show 2>/dev/null',
-    timeoutMs: 15_000,
-    maxBytes: 60_000,
-  },
-  {
     key: 'quasar-files',
     title: 'Файлы Quasar на устройстве',
     command: 'ls -la /data/quasar 2>/dev/null; ls -la /data/quasar/daemons_logs 2>/dev/null',

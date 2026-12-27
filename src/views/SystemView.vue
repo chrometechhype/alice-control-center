@@ -146,13 +146,6 @@ const capabilityRows = computed<CapabilityRow[]>(() => {
         : current.led.reason || 'Недоступно',
     },
     {
-      label: 'Bluetooth',
-      available: current.bluetooth.available,
-      detail: current.bluetooth.available
-        ? `${String(current.bluetooth.details?.adapter ?? 'адаптер')} · ${String(current.bluetooth.details?.tool ?? 'bluetoothctl')}`
-        : current.bluetooth.reason || 'Недоступно',
-    },
-    {
       label: 'Логи',
       available: current.logs.available,
       detail: current.logs.available ? `${logCount} разрешённых файлов` : current.logs.reason || 'Недоступно',

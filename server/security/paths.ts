@@ -40,7 +40,13 @@ export function normalizeRemotePath(input: unknown): string {
   if (normalized === '/') {
     throw new AccError('BAD_PATH', 'Корень файловой системы не доступен');
   }
-  return normalized;
+  // Trailing slashes made `/data/opt/` slip past `target === root.path` guards and let a delete
+  // or rename wipe an entire writable root. One canonical form at the boundary closes that.
+  const trimmed = normalized.replace(/\/+$/, '');
+  if (!trimmed) {
+    throw new AccError('BAD_PATH', 'Корень файловой системы не доступен');
+  }
+  return trimmed;
 }
 
 export function isWithin(root: string, target: string): boolean {

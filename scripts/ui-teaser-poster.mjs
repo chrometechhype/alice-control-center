@@ -62,10 +62,6 @@ const capabilities = {
   sftp: { available: false, reason: 'SFTP отключён на прошивке' },
   sounds: { available: true, details: { count: 46, categories: ['alarm', 'notification'], formats: ['ogg', 'wav'] } },
   led: { available: true, kind: 'sysfs', zones, defaultTriggers: ['led_ring_fb'] },
-  bluetooth: {
-    available: true,
-    details: { adapter: 'hci0', powered: true, address: '00:1A:7D:DA:71:13' },
-  },
   logs: { available: true, files: ['/var/log/messages'] },
   fastfetch: { available: true, path: '/usr/bin/fastfetch' },
   yam: { available: false },
@@ -105,7 +101,7 @@ const events = [
   { id: 'e1', ts: now - 42_000, level: 'success', module: 'led', operation: 'animation', result: 'ok', message: 'Сцена «Северное сияние» запущена' },
   { id: 'e2', ts: now - 180_000, level: 'info', module: 'system', operation: 'metrics', result: 'ok', message: 'Метрики обновлены' },
   { id: 'e3', ts: now - 420_000, level: 'success', module: 'sounds', operation: 'replace', result: 'ok', message: 'Системный звук заменён, оригинал сохранён' },
-  { id: 'e4', ts: now - 900_000, level: 'info', module: 'bluetooth', operation: 'connect', result: 'ok', message: 'Bluetooth: подключён пульт' },
+  { id: 'e4', ts: now - 900_000, level: 'success', module: 'scenes', operation: 'apply', result: 'ok', message: 'Сцена «Доброе утро» выполнена' },
   { id: 'e5', ts: now - 1_500_000, level: 'success', module: 'backups', operation: 'create', result: 'ok', message: 'Бэкап конфигурации создан' },
 ];
 
@@ -141,7 +137,7 @@ const mockData = {
   '/api/device': snapshot,
   '/api/settings': settings,
   '/api/audio': { volumePct: 42, volumeRaw: 42, max: 100, muted: false },
-  '/api/events': { events, modules: ['led', 'system', 'sounds', 'bluetooth', 'backups'], total: events.length },
+  '/api/events': { events, modules: ['led', 'system', 'sounds', 'scenes', 'backups'], total: events.length },
   '/api/backups': { backups, counts: { config: 1, sound: 1 } },
   '/api/updates': updates,
   '/api/system/metrics': { history: metrics, last: metrics.at(-1), error: null },
@@ -385,7 +381,7 @@ const poster = `<!doctype html>
   <div class="eyebrow">ЛОКАЛЬНАЯ ПАНЕЛЬ · OPEN SOURCE</div>
   <div class="version">v0.2.0 · MIT</div>
   <h1>Alice<span>Control Center</span></h1>
-  <p class="lead">Управление рутованной Яндекс Станцией с компьютера и телефона. SSH, LED, звуки, Bluetooth и обновления — в одном окне.</p>
+  <p class="lead">Управление рутованной Яндекс Станцией с компьютера и телефона. SSH, LED, звуки, сцены, таймеры и обновления — в одном окне.</p>
   <div class="chips">
     <span>Vue 3</span><span>Node.js</span><span>SSH</span><span>Material You 3</span><span>Windows · macOS · Linux</span>
   </div>

@@ -1,14 +1,44 @@
+# Dependencies and build output
 node_modules/
 dist/
-data/
-release/
-shots/
-.qoder/
-*.log
 *.tsbuildinfo
-*.zip
-*.sha256
+
+# Runtime user data. NEVER commit: SSH password, AI keys, LAN token, Wi-Fi password,
+# journal, backups, uploads and downloaded station tools live here.
+/data/
+# Backups created by `npm run migrate -- --force`
+/data.before-migration-*/
+# Any alternate data folder next to the project
+/data-*/
+acc.pid
+*.pid
+
+# Local environment and secrets
 .env
 .env.*
+!.env.example
+*.local
+
+# Release artifacts
+release/
+*.zip
+*.sha256
+
+# Screenshots and local reports
+shots/
+reports/
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# Tests and tooling caches
+coverage/
+.vite/
+.qoder/
+
+# Editors and OS junk
+.idea/
+.vscode/
 .DS_Store
 Thumbs.db

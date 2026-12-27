@@ -8,6 +8,12 @@ describe('soundCategoryLabel', () => {
     expect(soundCategoryLabel('kk-KZ')).toBe('Казахский');
   });
 
+  it('adds the region when two locale folders share a language', () => {
+    expect(soundCategoryLabel('ar-EG', { region: true })).toBe('Арабский (Египет)');
+    expect(soundCategoryLabel('ar-SA', { region: true })).toBe('Арабский (Саудовская Аравия)');
+    expect(soundCategoryLabel('my-pack', { region: true })).toBe('my-pack');
+  });
+
   it('translates the two folder names the station ships with', () => {
     expect(soundCategoryLabel('common')).toBe('Общие');
     expect(soundCategoryLabel('root')).toBe('Без папки');

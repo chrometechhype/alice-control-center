@@ -23,7 +23,6 @@ const CONFIG_TARGETS = [
   '/system/vendor/quasar/quasar.cfg',
   '/system/vendor/quasar/launch.json',
   '/etc/asound.conf',
-  '/etc/bluetooth/main.conf',
   '/data/quasar/devices.json',
   '/data/quasar/quasar_metricad.json',
 ];

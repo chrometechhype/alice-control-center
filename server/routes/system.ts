@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import { z } from 'zod';
 import { connectionManager } from '../connection.ts';
 import { AccError, isTransportDeath } from '../errors.ts';
 import { eventLog } from '../events.ts';
@@ -112,6 +111,10 @@ systemRouter.get(
     const result = await connectionManager.stationRead((adapter) =>
       adapter.exec('ps', { timeoutMs: 10_000, maxBytes: 300_000 }),
     );
+    // A non-zero exit means the list is partial or missing; never pass it off as a full process table.
+    if (result.code !== 0) {
+      throw new AccError('PROCESS_LIST_FAILED', result.stderr.trim() || 'Не удалось получить список процессов', 502);
+    }
     const lines = result.stdout
       .split('\n')
       .map((line) => line.trimEnd())
@@ -128,7 +131,13 @@ systemRouter.get(
   '/logs',
   asyncRoute(async (req, res) => {
     const capabilities = connectionManager.getCapabilities();
-    const files = (capabilities?.logs.details?.files as string[] | undefined) ?? [];
+    if (!capabilities) {
+      throw new AccError('NOT_CONNECTED', 'Колонка не подключена — список логов ещё не получен', 409);
+    }
+    if (!capabilities.logs.available) {
+      throw new AccError('LOGS_UNAVAILABLE', capabilities.logs.reason || 'Логи на этом устройстве недоступны', 409);
+    }
+    const files = (capabilities.logs.details?.files as string[] | undefined) ?? [];
     const name = typeof req.query.file === 'string' ? req.query.file : '';
     if (!name || !files.includes(name)) {
       throw new AccError('LOG_NOT_ALLOWED', 'Этот лог не входит в список разрешённых', 403);
@@ -173,13 +182,6 @@ const DIAGNOSTIC_COMMANDS: Array<{ label: string; command: string }> = [
       "echo '# pcm.!default'; sed -n '/^pcm\\.!default/,/^}/p' /etc/asound.conf 2>/dev/null; " +
       "echo '# устройства захвата'; grep -i capture /proc/asound/pcm 2>/dev/null || echo 'нет данных /proc/asound/pcm'",
   },
-  {
-    label: 'Маршрут в наушники',
-    command:
-      "echo '# состояние маршрута'; if [ -f /tmp/acc-audio-route.sh ]; then sh /tmp/acc-audio-route.sh state 2>&1; else echo 'маршрут не установлен — вывод штатный'; fi; " +
-      "echo '# микшер'; cat /tmp/acc-mix/status 2>/dev/null || echo 'нет статуса микшера'; " +
-      "echo '# A2DP'; bluealsa-aplay -L 2>/dev/null || echo 'bluealsa-aplay недоступен'",
-  },
 ];
 
 systemRouter.get(
@@ -214,20 +216,5 @@ systemRouter.get(
       ),
     );
     sendOk(res, { results, collectedAt: Date.now() });
-  }),
-);
-
-systemRouter.post(
-  '/install-fastfetch',
-  asyncRoute(async (req, res) => {
-    const confirm = z.object({ confirm: z.literal(true) }).safeParse(req.body);
-    if (!confirm.success) {
-      throw new AccError('CONFIRMATION_REQUIRED', 'Установка требует явного подтверждения', 400);
-    }
-    throw new AccError(
-      'NOT_IMPLEMENTED',
-      'Автоматическая установка fastfetch не реализована без проверенного источника и хеша',
-      501,
-    );
   }),
 );

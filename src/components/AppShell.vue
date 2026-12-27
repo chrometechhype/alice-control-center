@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch, type Component } from 'vue';
 import { RouterLink, RouterView, useRoute } from 'vue-router';
 import {
+  AlarmClock,
   Archive,
   AudioLines,
-  Bluetooth,
   Check,
+  Command,
   FlaskConical,
   FolderOpen,
   Info,
@@ -22,6 +23,7 @@ import {
   Server,
   Settings,
   ShieldCheck,
+  Sparkles,
   SquareTerminal,
   Sun,
   Workflow,
@@ -34,6 +36,7 @@ import SocialLinks from './SocialLinks.vue';
 import PlaybackBar from './PlaybackBar.vue';
 import UpdateBanner from './UpdateBanner.vue';
 import DevicePortrait from './DevicePortrait.vue';
+import CommandPalette from './CommandPalette.vue';
 import { detectDeviceVisual } from '@/lib/deviceVisual';
 import {
   deviceName,
@@ -72,12 +75,13 @@ const navGroups: NavGroup[] = [
   {
     label: 'Станция',
     items: [
+      { to: '/scenes', label: 'Сцены', icon: Sparkles },
+      { to: '/timers', label: 'Таймеры', icon: AlarmClock },
       { to: '/sounds', label: 'Sound Studio', icon: AudioLines },
       { to: '/led', label: 'LED Studio', icon: Lightbulb },
       { to: '/fun', label: 'Fun Lab', icon: FlaskConical },
       { to: '/alice', label: 'Алиса', icon: Mic },
       { to: '/wifi', label: 'Wi-Fi', icon: Wifi },
-      { to: '/bluetooth', label: 'Bluetooth', icon: Bluetooth },
     ],
   },
   {
@@ -101,6 +105,11 @@ const navGroups: NavGroup[] = [
 const route = useRoute();
 const sidebarOpen = ref(false);
 const refreshing = ref(false);
+const paletteOpen = ref(false);
+const nowMs = ref(Date.now());
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+const paletteHint = isMac ? '⌘K' : 'Ctrl K';
 
 const pageLabel = computed(() => {
   for (const group of navGroups) {
@@ -127,12 +136,74 @@ const wsTone = computed(() =>
   store.wsState === 'online' ? 'pill--ok' : store.wsState === 'connecting' ? 'pill--warn' : 'pill--muted',
 );
 
+const activeSleep = computed(() => {
+  const sleep = store.timers?.sleep;
+  if (!sleep) return null;
+  const left = Math.max(0, Math.round((sleep.endsAt - nowMs.value) / 1000));
+  return { sleep, left };
+});
+
+function clockText(seconds: number): string {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+const sleepLabel = computed(() => {
+  const active = activeSleep.value;
+  if (!active) return '';
+  return clockText(active.left);
+});
+
+const upcomingReminder = computed(() => {
+  const list = store.timers?.reminders ?? [];
+  if (!list.length) return null;
+  return [...list].sort((a, b) => a.at - b.at)[0] ?? null;
+});
+
+const reminderLabel = computed(() => {
+  const next = upcomingReminder.value;
+  if (!next) return '';
+  const diff = Math.max(0, Math.round((next.at - nowMs.value) / 60000));
+  if (diff < 1) return 'меньше минуты';
+  if (diff < 60) return `через ${diff} мин`;
+  const hours = Math.round(diff / 60);
+  return `через ${hours} ч`;
+});
+
+function onGlobalKeydown(event: KeyboardEvent): void {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    paletteOpen.value = !paletteOpen.value;
+  }
+}
+
+let clockTimer: number | undefined;
+
 watch(
   () => route.fullPath,
   () => {
     sidebarOpen.value = false;
   },
 );
+
+watch(paletteOpen, (open) => {
+  if (open) sidebarOpen.value = false;
+});
+
+onMounted(() => {
+  window.addEventListener('keydown', onGlobalKeydown);
+  clockTimer = window.setInterval(() => {
+    nowMs.value = Date.now();
+  }, 1000);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onGlobalKeydown);
+  if (clockTimer) window.clearInterval(clockTimer);
+});
 
 async function refresh(): Promise<void> {
   if (refreshing.value) return;
@@ -196,6 +267,25 @@ async function refresh(): Promise<void> {
         </div>
       </div>
 
+      <button type="button" class="palette-trigger" @click="paletteOpen = true">
+        <Command :size="15" />
+        <span>Команды и поиск</span>
+        <kbd>{{ paletteHint }}</kbd>
+      </button>
+
+      <div v-if="activeSleep || upcomingReminder" class="sidebar-timer-chips">
+        <RouterLink v-if="activeSleep" to="/timers" class="timer-chip timer-chip--sleep" :title="activeSleep.sleep.label">
+          <Moon :size="13" />
+          <span>Сон</span>
+          <strong>{{ sleepLabel }}</strong>
+        </RouterLink>
+        <RouterLink v-if="upcomingReminder" to="/timers" class="timer-chip" :title="upcomingReminder.text">
+          <AlarmClock :size="13" />
+          <span class="truncate">{{ upcomingReminder.text }}</span>
+          <strong>{{ reminderLabel }}</strong>
+        </RouterLink>
+      </div>
+
       <RouterLink to="/setup" class="device-mini">
         <div class="device-mini__portrait">
           <DevicePortrait :info="store.info" size="sm" :muted="!isConnected" />
@@ -219,6 +309,7 @@ async function refresh(): Promise<void> {
           <RouterLink v-for="item in group.items" :key="item.to" :to="item.to" class="nav-link">
             <component :is="item.icon" :size="16" />
             <span class="truncate">{{ item.label }}</span>
+            <span v-if="item.to === '/timers' && activeSleep" class="nav-badge">{{ sleepLabel }}</span>
           </RouterLink>
         </template>
       </nav>
@@ -270,6 +361,33 @@ async function refresh(): Promise<void> {
         </div>
         <div class="topbar-spacer" />
         <div class="topbar-actions">
+          <RouterLink
+            v-if="activeSleep"
+            to="/timers"
+            class="pill pill--primary topbar-timer"
+            :title="activeSleep.sleep.label"
+          >
+            <Moon :size="13" />
+            {{ sleepLabel }}
+          </RouterLink>
+          <RouterLink
+            v-else-if="upcomingReminder"
+            to="/timers"
+            class="pill topbar-timer"
+            :title="upcomingReminder.text"
+          >
+            <AlarmClock :size="13" />
+            {{ reminderLabel }}
+          </RouterLink>
+          <button
+            type="button"
+            class="btn btn--icon btn--sm topbar-palette"
+            :title="`Командная палитра (${paletteHint})`"
+            aria-label="Открыть командную палитру"
+            @click="paletteOpen = true"
+          >
+            <Command :size="15" />
+          </button>
           <span class="pill topbar-ws" :class="wsTone" :title="`WebSocket: ${store.wsState}`">
             <Wifi :size="13" />
             {{ wsLabel }}
@@ -315,5 +433,7 @@ async function refresh(): Promise<void> {
         </div>
       </div>
     </div>
+
+    <CommandPalette v-model:open="paletteOpen" />
   </div>
 </template>

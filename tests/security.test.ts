@@ -91,7 +91,6 @@ describe('isAllowlistedCommand', () => {
       'cat /proc/meminfo',
       'cat /sys/class/thermal/thermal_zone0/temp',
       'ls -la /data/opt',
-      'bluetoothctl show',
       'q version',
       'dmesg',
     ]) {
@@ -118,7 +117,8 @@ describe('isAllowlistedCommand', () => {
       'rm -rf /data',
       'reboot',
       'wget http://example.com/x',
-      'bluetoothctl scan on',
+      'curl http://example.com/x',
+      'nc 10.0.0.1 4444',
       'uname -z',
     ]) {
       expect(isAllowlistedCommand(command), command).toBe(false);

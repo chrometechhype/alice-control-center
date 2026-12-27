@@ -22,13 +22,14 @@ const MAX_TEXT = 300;
 /** Personal-use guard: a scenario or a stuck key must not turn into a command flood. */
 const MIN_GAP_MS = 2500;
 
-export type AlicePlayerAction = 'play_pause' | 'pause' | 'next' | 'prev';
+export type AlicePlayerAction = 'play_pause' | 'play' | 'pause' | 'stop' | 'next' | 'prev';
 
-const PLAYER_COMMANDS: Record<AlicePlayerAction, { text: string; label: string }> = {
-  play_pause: { text: 'пауза', label: 'Пауза' },
-  pause: { text: 'пауза', label: 'Пауза' },
-  next: { text: 'следующий трек', label: 'Следующий трек' },
-  prev: { text: 'предыдущий трек', label: 'Предыдущий трек' },
+const PLAYER_COMMANDS: Record<Exclude<AlicePlayerAction, 'play_pause'>, { text: string; label: string; paused: boolean }> = {
+  play: { text: 'продолжи', label: 'Продолжить', paused: false },
+  pause: { text: 'пауза', label: 'Пауза', paused: true },
+  stop: { text: 'стоп', label: 'Стоп', paused: false },
+  next: { text: 'следующий трек', label: 'Следующий трек', paused: false },
+  prev: { text: 'предыдущий трек', label: 'Предыдущий трек', paused: false },
 };
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -44,15 +45,11 @@ export function playerCommandFor(
   paused: boolean,
 ): { text: string; label: string; paused: boolean } {
   if (action === 'play_pause') {
-    if (paused) return { text: 'продолжи', label: 'Продолжить', paused: false };
-    return { text: 'пауза', label: 'Пауза', paused: true };
+    return playerCommandFor(paused ? 'play' : 'pause', paused);
   }
-  if (action === 'pause') return { text: 'пауза', label: 'Пауза', paused: true };
-  if (action === 'next' || action === 'prev') {
-    const entry = PLAYER_COMMANDS[action];
-    return { text: entry.text, label: entry.label, paused: false };
-  }
-  throw new AccError('BAD_PLAYER_ACTION', 'Неизвестная команда плеера', 400);
+  const entry = PLAYER_COMMANDS[action];
+  if (!entry) throw new AccError('BAD_PLAYER_ACTION', 'Неизвестная команда плеера', 400);
+  return { text: entry.text, label: entry.label, paused: entry.paused };
 }
 
 function delay(ms: number): Promise<void> {
@@ -136,9 +133,21 @@ async function runCli(line: string, holdSeconds = 2): Promise<void> {
   });
 }
 
+/** Free-form Alice phrases change playback too — keep the local pause flag honest. */
+function syncPausedFromPhrase(command: string): void {
+  const lower = command.toLowerCase();
+  if (/\b(пауза|паузу|поставь на паузу|останови|стоп|хватит)\b/.test(lower)) playerPaused = true;
+  else if (/\b(продолжи|продолжить|играй|включи|возобнови)\b/.test(lower)) playerPaused = false;
+}
+
+export function isPlayerPaused(): boolean {
+  return playerPaused;
+}
+
 export async function sendAliceCommand(text: string): Promise<{ sent: true; text: string }> {
   const command = normalizeCommand(text);
   await runCli(command);
+  syncPausedFromPhrase(command);
   lastAction = 'command';
   lastActionAt = Date.now();
   eventLog.append({
@@ -255,6 +264,7 @@ export function getAlicePlayerStatus(): AlicePlayerStatus {
     nowPlaying,
     lastAction,
     lastActionAt,
+    paused: playerPaused,
     localOnly: true,
   };
 }

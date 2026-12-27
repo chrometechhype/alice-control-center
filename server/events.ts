@@ -83,7 +83,13 @@ class EventLog extends EventEmitter {
     const line = `${JSON.stringify(event)}\n`;
     this.written += Buffer.byteLength(line);
     if (this.written > MAX_BYTES) this.rotate();
-    fs.appendFile(eventsFile, line, () => {});
+    // Synchronous on purpose: fire-and-forget appends interleaved with rotate()/clear() and could
+    // land in the archive or after a wipe. One small line per event is cheap next to an SSH call.
+    try {
+      fs.appendFileSync(eventsFile, line);
+    } catch {
+      // Журнал на диске — не причина рушить операцию: запись уже в памяти.
+    }
     this.emit('event', event);
     return event;
   }
@@ -120,7 +126,12 @@ class EventLog extends EventEmitter {
   clear(): number {
     const removed = this.items.length;
     this.items = [];
-    fs.writeFile(eventsFile, '', () => {});
+    this.written = 0;
+    try {
+      fs.writeFileSync(eventsFile, '');
+    } catch {
+      // Файл пересоздастся при следующей записи.
+    }
     this.emit('cleared');
     return removed;
   }

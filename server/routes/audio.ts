@@ -13,7 +13,16 @@ import { assertPlayableSoundPath } from '../security/paths.ts';
 import { findPlayers, playBufferOnStation, playDeviceFile } from '../voice.ts';
 import { percentToLevel, percentToRaw, rawToPercent } from '../volumeScale.ts';
 import { clamp } from '../util.ts';
-import { clearNowPlaying, setNowPlaying } from '../nowPlaying.ts';
+import { clearNowPlaying, getNowPlaying, setNowPlaying } from '../nowPlaying.ts';
+
+/** A background clip outlives the HTTP response; keep its now-playing badge bounded at 10 minutes. */
+function scheduleBackgroundClear(title: string): void {
+  const timer = setTimeout(() => {
+    const current = getNowPlaying();
+    if (current?.kind === 'sound' && current.title === title) clearNowPlaying('sound');
+  }, 10 * 60_000);
+  timer.unref?.();
+}
 
 export const audioRouter = Router();
 
@@ -133,7 +142,7 @@ audioRouter.post(
         400,
       );
     }
-    const adapter = await connectionManager.awaitReady();
+    const adapter = await connectionManager.awaitReady(ACTION_READY_WAIT_MS, { verifyShell: true });
     const result = await adapter.exec(`amixer sset Master ${parsed.data.muted ? 'mute' : 'unmute'}`, {
       timeoutMs: 10_000,
       maxBytes: 40_000,
@@ -173,8 +182,9 @@ audioRouter.post(
     const adapter = await connectionManager.awaitReady(ACTION_READY_WAIT_MS, { verifyShell: true });
     const title = remotePath.split('/').pop() ?? 'звук';
     setNowPlaying({ kind: 'sound', title });
+    let played: Awaited<ReturnType<typeof playDeviceFile>> | null = null;
     try {
-      const played = await playDeviceFile(adapter, remotePath);
+      played = await playDeviceFile(adapter, remotePath);
       eventLog.append({
         level: 'info',
         module: 'audio',
@@ -185,7 +195,9 @@ audioRouter.post(
       });
       sendOk(res, { ...played, path: remotePath });
     } finally {
-      clearNowPlaying('sound');
+      // A background clip is still sounding after the route returns: leave the badge and expire it.
+      if (played && !played.finished) scheduleBackgroundClear(title);
+      else clearNowPlaying('sound');
     }
   }),
 );
@@ -211,12 +223,14 @@ audioRouter.post(
       );
     }
     const adapter = await connectionManager.awaitReady(ACTION_READY_WAIT_MS, { verifyShell: true });
-    setNowPlaying({ kind: 'sound', title: file.originalname || 'звук из браузера' });
-    let played;
+    const title = file.originalname || 'звук из браузера';
+    setNowPlaying({ kind: 'sound', title });
+    let played: Awaited<ReturnType<typeof playBufferOnStation>> | null = null;
     try {
       played = await playBufferOnStation(adapter, file.buffer, 'wav');
     } finally {
-      clearNowPlaying('sound');
+      if (played && !played.finished) scheduleBackgroundClear(title);
+      else clearNowPlaying('sound');
     }
     eventLog.append({
       level: 'info',

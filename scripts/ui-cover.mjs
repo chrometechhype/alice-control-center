@@ -195,7 +195,7 @@ const cover = `<!doctype html>
     <h1>Alice<span>Control Center</span></h1>
     <p class="sub">Панель для <b>маленьких станций с Алисой</b>.<br>Лайт, Лайт 2 и все Мини — локально.</p>
     <div class="chips">
-      <span>Лайт · Мини</span><span>SSH</span><span>LED</span><span>Bluetooth</span><span>OpenAI</span>
+      <span>Лайт · Мини</span><span>SSH</span><span>LED · Сцены</span><span>Таймеры</span><span>OpenAI</span>
     </div>
     <div class="stats">
       <div class="stat"><b>6</b><span>моделей</span></div>

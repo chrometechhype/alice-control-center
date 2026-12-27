@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import multer from 'multer';
 import { WebSocket, WebSocketServer } from 'ws';
 import { ZodError } from 'zod';
 import type { WsMessage } from '../shared/types.ts';
@@ -20,7 +21,6 @@ import { backupsRouter } from './routes/backups.ts';
 import { filesRouter } from './routes/files.ts';
 import { terminalRouter } from './routes/terminal.ts';
 import { ledRouter } from './routes/led.ts';
-import { bluetoothRouter } from './routes/bluetooth.ts';
 import { wifiRouter } from './routes/wifi.ts';
 import { audioRouter } from './routes/audio.ts';
 import { aliceRouter } from './routes/alice.ts';
@@ -29,9 +29,12 @@ import { automationRouter } from './routes/automation.ts';
 import { aiRouter } from './routes/ai.ts';
 import { updatesRouter } from './routes/updates.ts';
 import { insightsRouter } from './routes/insights.ts';
+import { timersRouter } from './routes/timers.ts';
+import { scenesRouter } from './routes/scenes.ts';
 import { currentVersion } from './update.ts';
 import { trackViewer, sanitizeNick } from './viewers.ts';
 import { getNowPlaying, nowPlaying } from './nowPlaying.ts';
+import { timerEvents, timerState } from './timers.ts';
 
 let listenersAttached = false;
 
@@ -60,13 +63,45 @@ export function createApp(): AppBundle {
 
   app.use(express.json({ limit: '2mb' }));
 
+  // Cross-site pages can reach the loopback listener with a simple no-cors POST and ride the
+  // localhost bypass. Browsers always attach Origin (or Sec-Fetch-Site) to such requests, so any
+  // state-changing /api call whose origin does not match our own Host is refused.
+  app.use((req, res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+      next();
+      return;
+    }
+    if (!req.path.startsWith('/api/')) {
+      next();
+      return;
+    }
+    const fetchSite = req.headers['sec-fetch-site'];
+    if (typeof fetchSite === 'string' && fetchSite === 'cross-site') {
+      sendError(res, 403, 'CROSS_ORIGIN_BLOCKED', 'Запрос с другого сайта отклонён');
+      return;
+    }
+    const origin = req.headers.origin;
+    if (typeof origin === 'string' && origin && origin !== 'null') {
+      let originHost = '';
+      try {
+        originHost = new URL(origin).host.toLowerCase();
+      } catch {
+        originHost = '';
+      }
+      const host = (req.headers.host ?? '').toLowerCase();
+      if (!originHost || !host || originHost !== host) {
+        sendError(res, 403, 'CROSS_ORIGIN_BLOCKED', 'Запрос с другого сайта отклонён');
+        return;
+      }
+    }
+    next();
+  });
+
   const attempts = new Map<string, { count: number; reset: number }>();
   const loginLimiter = (req: Request, res: Response, next: NextFunction) => {
     const ip = req.socket.remoteAddress ?? 'unknown';
     const now = Date.now();
     if (attempts.size > 1000) {
-      // Spoofed-free source IPs are few, but a proxy pool can still grow the map; drop the
-      // expired windows before consulting it so the limiter cannot leak memory.
       for (const [key, record] of attempts) {
         if (record.reset <= now) attempts.delete(key);
       }
@@ -76,8 +111,16 @@ export function createApp(): AppBundle {
       sendError(res, 429, 'RATE_LIMITED', 'Слишком много попыток входа. Повторите через минуту.');
       return;
     }
-    if (!record || record.reset <= now) attempts.set(ip, { count: 1, reset: now + 60_000 });
-    else record.count += 1;
+    // Count only failures: ten successful logins from one NAT used to lock the operator out.
+    res.once('finish', () => {
+      const current = attempts.get(ip);
+      if (res.statusCode === 401) {
+        if (!current || current.reset <= now) attempts.set(ip, { count: 1, reset: Date.now() + 60_000 });
+        else current.count += 1;
+      } else if (res.statusCode < 400) {
+        attempts.delete(ip);
+      }
+    });
     next();
   };
 
@@ -108,7 +151,8 @@ export function createApp(): AppBundle {
   app.use('/api/files', filesRouter);
   app.use('/api/terminal', terminalRouter);
   app.use('/api/led', ledRouter);
-  app.use('/api/bluetooth', bluetoothRouter);
+  app.use('/api/timers', timersRouter);
+  app.use('/api/scenes', scenesRouter);
   app.use('/api/wifi', wifiRouter);
   app.use('/api/audio', audioRouter);
   app.use('/api/alice', aliceRouter);
@@ -145,17 +189,26 @@ export function createApp(): AppBundle {
       sendError(res, 400, 'VALIDATION_ERROR', 'Некорректные входные данные', error.issues);
       return;
     }
-    if (error instanceof Error && (error as { code?: string }).code === 'LIMIT_FILE_SIZE') {
-      sendError(res, 413, 'FILE_TOO_LARGE', 'Файл превышает разрешённый размер');
+    if (error instanceof multer.MulterError) {
+      if (error.code === 'LIMIT_FILE_SIZE') {
+        sendError(res, 413, 'FILE_TOO_LARGE', 'Файл превышает разрешённый размер');
+      } else {
+        sendError(res, 400, 'BAD_UPLOAD', 'Некорректная загрузка файла');
+      }
       return;
     }
-    if (error instanceof Error && (error as { type?: string }).type === 'entity.too.large') {
+    const errorType = error instanceof Error ? (error as { type?: string }).type : undefined;
+    if (errorType === 'entity.parse.failed') {
+      sendError(res, 400, 'BAD_JSON', 'Некорректный JSON в теле запроса');
+      return;
+    }
+    if (errorType === 'entity.too.large') {
       sendError(res, 413, 'PAYLOAD_TOO_LARGE', 'Тело запроса больше разрешённого лимита');
       return;
     }
-    const message = error instanceof Error ? error.message : 'Внутренняя ошибка сервера';
+    // Internal failures stay in the server log: raw messages leak file paths and stack details.
     console.error('[acc] unhandled error:', error);
-    sendError(res, 500, 'INTERNAL_ERROR', message);
+    sendError(res, 500, 'INTERNAL_ERROR', 'Внутренняя ошибка сервера. Подробности в журнале backend.');
   });
 
   const server = http.createServer(app);
@@ -166,6 +219,23 @@ export function createApp(): AppBundle {
       if (!req.url || !/^\/ws(?:$|[/?#])/.test(req.url)) {
         socket.destroy();
         return;
+      }
+      // A browser always sends Origin on WebSocket handshakes. Foreign pages could otherwise open
+      // ws://127.0.0.1:<port>/ws and listen to station events through the loopback bypass.
+      const wsOrigin = req.headers.origin;
+      if (typeof wsOrigin === 'string' && wsOrigin) {
+        let originHost = '';
+        try {
+          originHost = new URL(wsOrigin).host.toLowerCase();
+        } catch {
+          originHost = '';
+        }
+        const host = (req.headers.host ?? '').toLowerCase();
+        if (!originHost || !host || originHost !== host) {
+          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
       }
       if (!requestAuthorized(req as unknown as Request)) {
         socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
@@ -200,6 +270,7 @@ export function createApp(): AppBundle {
     });
     socket.send(JSON.stringify({ type: 'hello', data: connectionManager.snapshot() }));
     socket.send(JSON.stringify({ type: 'now-playing', data: getNowPlaying() }));
+    socket.send(JSON.stringify({ type: 'timers', data: timerState() }));
   });
 
   const heartbeat = setInterval(() => {
@@ -233,6 +304,9 @@ export function createApp(): AppBundle {
       }),
     );
     connectionManager.on('metrics', (sample) => broadcast({ type: 'metrics', data: sample }));
+    timerEvents.on('state', (state: unknown) => broadcast({ type: 'timers', data: state }));
+    timerEvents.on('fired', (item: unknown) => broadcast({ type: 'reminder', data: item }));
+    timerEvents.on('sleep-done', (item: unknown) => broadcast({ type: 'sleep-done', data: item }));
   }
 
   return { app, server, wss, broadcast };

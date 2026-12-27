@@ -4,5 +4,6 @@ import { router } from './router';
 import './styles/main.css';
 import './styles/extra.css';
 import './styles/expressive.css';
+import './styles/console.css';
 
 createApp(App).use(router).mount('#app');

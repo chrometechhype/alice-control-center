@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bluetoothTransitionMatches,
   conditionMatches,
   isoWeekday,
   metricValue,
@@ -160,25 +159,6 @@ describe('Wi-Fi trigger', () => {
     expect(wifiTransitionMatches('Home', 'Office', { event: 'changed' })).toBe(true);
     expect(wifiTransitionMatches('Home', 'Home', { event: 'changed' })).toBe(false);
     expect(wifiTransitionMatches('Home', null, { event: 'changed' })).toBe(false);
-  });
-});
-
-describe('Bluetooth trigger', () => {
-  const phone = { mac: 'AA:BB:CC:DD:EE:FF', name: 'iPhone' };
-  const watch = { mac: '11:22:33:44:55:66', name: 'Watch' };
-
-  it('fires when a device appears or goes away', () => {
-    expect(bluetoothTransitionMatches([], [phone], { event: 'connected' })).toBe(true);
-    expect(bluetoothTransitionMatches([phone], [phone], { event: 'connected' })).toBe(false);
-    expect(bluetoothTransitionMatches([phone, watch], [watch], { event: 'disconnected' })).toBe(true);
-    expect(bluetoothTransitionMatches([watch], [watch], { event: 'disconnected' })).toBe(false);
-  });
-
-  it('matches by name or MAC fragment', () => {
-    expect(bluetoothTransitionMatches([], [phone], { event: 'connected', match: 'iphone' })).toBe(true);
-    expect(bluetoothTransitionMatches([], [phone], { event: 'connected', match: 'aa:bb' })).toBe(true);
-    expect(bluetoothTransitionMatches([], [phone], { event: 'connected', match: 'watch' })).toBe(false);
-    expect(bluetoothTransitionMatches([watch], [], { event: 'disconnected', match: 'iphone' })).toBe(false);
   });
 });
 
