@@ -7,8 +7,9 @@ import { dataDir, projectRoot } from './config.ts';
  * v2 moved to a new folder, so a fresh install no longer sits on top of the old `data/` by
  * accident. Existing users must keep their connection, AI keys, LED presets, scenarios, journals
  * and backups: on first start, when the new data folder has no working connection yet, the panel
- * looks for a v1 data folder next to itself, in the old standard install location, or at
- * ACC_LEGACY_DATA_DIR, and copies the known user data once. The source folder is never modified.
+ * looks for a v1 data folder next to itself, in Documents, in the old standard install location,
+ * or at ACC_LEGACY_DATA_DIR, and copies the known user data once. The source folder is never
+ * modified.
  */
 export const MIGRATION_MARKER = 'migration.json';
 
@@ -54,12 +55,14 @@ export interface MigrateOptions {
   allowConfigured?: boolean;
   /** Path of the installer's old default installation, overridable for tests. */
   standardInstallDir?: string | null;
+  /** User Documents folder scanned for a cloned v1 project; `null` disables the scan in tests. */
+  documentsDir?: string | null;
 }
 
 interface Candidate {
   dataDir: string;
   version: string;
-  via: 'explicit' | 'sibling' | 'standard';
+  via: 'explicit' | 'sibling' | 'documents' | 'standard';
 }
 
 function readJsonFile(file: string): unknown {
@@ -161,6 +164,28 @@ export function findLegacyData(options: MigrateOptions): Candidate | null {
     }
   } catch {
     // A project moved to a root or a read-only parent simply has no sibling candidates.
+  }
+
+  // The v1 project usually lives in Documents while the installed panel sits in LOCALAPPDATA;
+  // without this scan the auto-updated install never sees the owner's Fun Lab and AI settings.
+  const documentsRoot =
+    options.documentsDir === undefined ? path.join(os.homedir(), 'Documents') : options.documentsDir;
+  if (documentsRoot) {
+    try {
+      for (const entry of fs.readdirSync(documentsRoot, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const dir = path.join(documentsRoot, entry.name);
+        try {
+          if (fs.realpathSync(dir) === fs.realpathSync(options.projectRoot)) continue;
+        } catch {
+          continue;
+        }
+        const found = legacyProjectData(dir);
+        if (found) candidates.push({ ...found, via: 'documents' });
+      }
+    } catch {
+      // No Documents folder (service account, redirected profile) — other candidates still apply.
+    }
   }
 
   const standardRoot = options.standardInstallDir === undefined ? standardInstallRoot() : options.standardInstallDir;

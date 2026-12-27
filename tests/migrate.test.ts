@@ -54,6 +54,7 @@ function run(overrides: Partial<Parameters<typeof migrateLegacyData>[0]> = {}) {
     targetDataDir: newData,
     projectRoot: newProject,
     standardInstallDir: null,
+    documentsDir: null,
     ...overrides,
   });
 }
@@ -111,6 +112,31 @@ describe('legacy data migration', () => {
     const result = run({ standardInstallDir: standard });
     expect(result.migrated).toBe(true);
     expect(result.source).toBe(path.join(standard, 'data'));
+  });
+
+  it('finds a v1 project cloned in Documents when the panel is installed elsewhere', () => {
+    // Layout of the installed v2: LOCALAPPDATA\AliceControlCenter (v2) + Documents\alice-control-center (v1).
+    const installRoot = path.join(root, 'AppData', 'Local', 'AliceControlCenter');
+    const installedData = path.join(installRoot, 'data');
+    fs.mkdirSync(installedData, { recursive: true });
+    writeJson(path.join(installRoot, 'package.json'), { name: 'alice-control-center', version: '2.0.0' });
+    const documents = path.join(root, 'Documents');
+    const docsOld = path.join(documents, 'alice-control-center');
+    fs.cpSync(oldProject, docsOld, { recursive: true });
+    // A second v2 copy in Documents must not win over the v1 project.
+    const docsV2 = path.join(documents, 'alice-control-center-v2');
+    writeJson(path.join(docsV2, 'package.json'), { name: 'alice-control-center', version: '2.0.0' });
+    writeJson(path.join(docsV2, 'data', 'config.json'), { connection: { host: 'v2-host' } });
+    const result = run({
+      targetDataDir: installedData,
+      projectRoot: installRoot,
+      documentsDir: documents,
+    });
+    expect(result.migrated).toBe(true);
+    expect(result.source).toBe(path.join(docsOld, 'data'));
+    const marker = JSON.parse(fs.readFileSync(path.join(installedData, MIGRATION_MARKER), 'utf8'));
+    expect(marker.via).toBe('documents');
+    expect(fs.existsSync(path.join(installedData, 'led-presets.json'))).toBe(true);
   });
 
   it('accepts an explicit source folder (project or data)', () => {

@@ -322,8 +322,10 @@ v2 живёт в отдельной папке, поэтому данные из
 1. `ACC_LEGACY_DATA_DIR` — если переменная задана (путь к старой папке проекта или к её `data/`).
 2. Папку 1.x рядом с v2: соседняя директория с `package.json` (`name: "alice-control-center"`,
    версия `1.x`) и валидным `data/config.json`. Соседние папки v2 и новее игнорируются.
-3. Стандартную установку: `%LOCALAPPDATA%\AliceControlCenter` (Windows) или
-   `~/.local/share/AliceControlCenter` (Linux/macOS).
+3. Папку 1.x в `Документах` (`~/Documents/*`): проект, склонированный туда, когда сама панель
+   стоит в `%LOCALAPPDATA%\AliceControlCenter`. Папки v2 и новее игнорируются.
+4. Стандартную установку: `%LOCALAPPDATA%\AliceControlCenter` (Windows) или
+   `~/.local/share/AliceControlCenter` (Linux/macOS), если там всё ещё 1.x.
 
 Что копируется: `config.json` (подключение к станции, настройки, ключи ИИ, LAN-токен),
 `assistant.json` и папка `assistant/` (голоса, звуки), `events.jsonl`, `insights.json`,
@@ -345,7 +347,8 @@ npm run migrate -- "C:\Users\Kirusha\Documents\alice-control-center"
 или укажите прямо старую папку `data`. Без аргументов `npm run migrate` запускает то же
 автоопределение, что и старт сервера. Если в панели уже есть настройки, а данные нужно заменить
 принудительно, добавьте `--force` — текущая папка `data/` сначала сохранится рядом как
-`data.before-migration-<дата>`. После переноса запустите панель заново и проверьте подключение
+`data.before-migration-<дата>`. Для установленной панели из `%LOCALAPPDATA%\AliceControlCenter`
+команду запускайте в этой папке. После переноса запустите панель заново и проверьте подключение
 в «Мастере подключения»; при необходимости поменяйте пароль root — он хранится только в
 `data/config.json` на этом компьютере.
 
