@@ -1,6 +1,6 @@
 # Alice Control Center v2
 
-![Alice Control Center 2.1.1](docs/cover.png?v=2.1.1-3b9a481)
+![Alice Control Center 2.1.2](docs/cover.png?v=2.1.2)
 
 Локальная консоль управления рутованной Яндекс Станцией с компьютера или телефона. Панель сделана
 для маленьких станций с Алисой — Лайт, Лайт 2 и семейства Мини.
@@ -20,7 +20,7 @@ Vue 3 + TypeScript на фронтенде, Node.js + Express на backend, св
 
 ## Оглавление
 
-- [Что нового в 2.1.1](#что-нового-в-211)
+- [Что нового в 2.1.2](#что-нового-в-212)
 - [Возможности](#возможности)
 - [Скриншот](#скриншот)
 - [Поддерживаемые станции](#поддерживаемые-станции)
@@ -41,25 +41,16 @@ Vue 3 + TypeScript на фронтенде, Node.js + Express на backend, св
 - [Диагностика](#диагностика)
 - [Контакт](#контакт)
 
-## Что нового в 2.1.1
+## Что нового в 2.1.2
 
-- **Устойчивое удаление дублей Wi-Fi.** Прошивка `maind` пересоздаёт BSSID-запись подключённой
-  сети на каждом скане. Панель запоминает удалённый дубль в `data/wifi-suppressed.json`, скрывает
-  его, пока есть обычная запись SSID, и фоновый сторож раз в 30 секунд убирает пересозданную
-  запись через `wpa_cli remove_network` + `save_config`.
-- **Точное удаление записи.** `/api/wifi/forget` принимает `id` и `blockIndex`, удаляет ровно
-  выбранный блок и проверяет результат и в `wpa_supplicant`, и в файле конфигурации.
-- **Плотные экраны.** «События», «Таймеры», «Обзор», «Sound Studio», «Fun Lab», «Файлы»,
-  «Настройки» и «Плагины и YAM» собраны компактнее: меньше пустот, внутренняя прокрутка списков,
-  аккуратные отступы, «Доступ с телефона» выровнен.
-- **Карточка автора.** В приветствии и сайдбаре — ник `mirror`, аватар, ссылки на Telegram
-  [@mirrorvor](https://t.me/mirrorvor) и канал [@mirrorvorhype](https://t.me/mirrorvorhype).
-- **APK под v2** ставится с телефона через «Настройки» → «Обновления»: панель скачивает APK
-  релиза, проверяет SHA-256 и передаёт файл системному установщику Android.
-- **ADB удалён полностью**, остались `ffmpeg` и OpenSSH.
-
-Полная история изменений — [CHANGELOG.md](CHANGELOG.md), заметки релизов — в
-[GitHub Releases](https://github.com/chrometechhype/alice-control-center/releases).
+- **Админ-строка снова показывает всех зрителей.** Зрители группируются по постоянному id
+  браузерного профиля (`acc-client-v1` в `localStorage`), который уходит в WebSocket как
+  `?client=…`, а не только по IP. Владелец и друг за одним `loopback`, NAT или reverse proxy
+  больше не схлопываются в одного; вкладки одного профиля считаются одним устройством.
+- **Список обновляется мгновенно.** При входе и выходе зрителя сервер при `ownerMode()` рассылает
+  по WebSocket сообщение `viewers` с `{viewers, viewersList}`; полоса перерисовывается сразу,
+  опрос `/api/insights/admin-bar` раз в 30 секунд остаётся страховкой.
+- **Тесты:** 29 файлов, 294 теста (+5 на идентификацию и уведомления зрителей).
 
 ## Возможности
 
@@ -115,7 +106,7 @@ Vue 3 + TypeScript на фронтенде, Node.js + Express на backend, св
 
 ## Скриншот
 
-![Интерфейс Alice Control Center](docs/teaser.png?v=2.1.1-3b9a481)
+![Интерфейс Alice Control Center](docs/teaser.png?v=2.1.2)
 
 ## Поддерживаемые станции
 
@@ -173,7 +164,7 @@ $env:ACC_INSTALL_DIR = 'D:\Apps\AliceControlCenter'
 irm https://raw.githubusercontent.com/chrometechhype/alice-control-center/main/install.ps1 | iex
 
 # Конкретная версия
-$env:ACC_VERSION = 'v2.1.1'
+$env:ACC_VERSION = 'v2.1.2'
 irm https://raw.githubusercontent.com/chrometechhype/alice-control-center/main/install.ps1 | iex
 ```
 
@@ -193,7 +184,7 @@ curl -fsSL https://raw.githubusercontent.com/chrometechhype/alice-control-center
 curl -fsSL https://raw.githubusercontent.com/chrometechhype/alice-control-center/main/install.sh | ACC_INSTALL_DIR="$HOME/Apps/AliceControlCenter" sh
 
 # Конкретная версия
-curl -fsSL https://raw.githubusercontent.com/chrometechhype/alice-control-center/main/install.sh | ACC_VERSION=v2.1.1 sh
+curl -fsSL https://raw.githubusercontent.com/chrometechhype/alice-control-center/main/install.sh | ACC_VERSION=v2.1.2 sh
 ```
 
 На Linux и macOS значка в трее нет: панель запускает
@@ -202,20 +193,20 @@ curl -fsSL https://raw.githubusercontent.com/chrometechhype/alice-control-center
 
 ### Готовый архив
 
-1. Скачайте `Alice-Control-Center-2.1.1.zip` и `Alice-Control-Center-2.1.1.zip.sha256` со
+1. Скачайте `Alice-Control-Center-2.1.2.zip` и `Alice-Control-Center-2.1.2.zip.sha256` со
    [страницы релиза](https://github.com/chrometechhype/alice-control-center/releases/latest).
 2. Сверьте контрольную сумму:
 
    Windows:
 
    ```bat
-   certutil -hashfile Alice-Control-Center-2.1.1.zip SHA256
+   certutil -hashfile Alice-Control-Center-2.1.2.zip SHA256
    ```
 
    macOS/Linux:
 
    ```bash
-   sha256sum -c Alice-Control-Center-2.1.1.zip.sha256
+   sha256sum -c Alice-Control-Center-2.1.2.zip.sha256
    ```
 
 3. Распакуйте архив в любую папку и запустите `start.bat` (Windows) или `./start.sh`
@@ -225,7 +216,7 @@ curl -fsSL https://raw.githubusercontent.com/chrometechhype/alice-control-center
 `http://127.0.0.1:8722`. Папка `data/` создастся при первом запуске; если рядом лежит папка
 панели 1.x, данные из неё перенесутся автоматически — см. [«Перенос данных из 1.x»](#перенос-данных-из-1x).
 
-Текущая линия — `2.1.1`; релиз публикуется как обычный и приходит через автообновление.
+Текущая линия — `2.1.2`; релиз публикуется как обычный и приходит через автообновление.
 
 ### Из исходников
 
@@ -631,12 +622,12 @@ git push --follow-tags
 npm run build
 npm run package
 node scripts/package-apk.mjs
-gh release create v2.1.1 \
-  release/Alice-Control-Center-2.1.1.zip release/Alice-Control-Center-2.1.1.zip.sha256 \
-  release/Alice-Control-Center-2.1.1-arm64.apk release/Alice-Control-Center-2.1.1-arm64.apk.sha256 \
-  release/Alice-Control-Center-2.1.1-armv7.apk release/Alice-Control-Center-2.1.1-armv7.apk.sha256 \
-  --title "Alice Control Center 2.1.1" \
-  --notes-file docs/release-notes/2.1.1.md
+gh release create v2.1.2 \
+  release/Alice-Control-Center-2.1.2.zip release/Alice-Control-Center-2.1.2.zip.sha256 \
+  release/Alice-Control-Center-2.1.2-arm64.apk release/Alice-Control-Center-2.1.2-arm64.apk.sha256 \
+  release/Alice-Control-Center-2.1.2-armv7.apk release/Alice-Control-Center-2.1.2-armv7.apk.sha256 \
+  --title "Alice Control Center 2.1.2" \
+  --notes-file docs/release-notes/2.1.2.md
 ```
 
 Список изменений — [CHANGELOG.md](CHANGELOG.md). Заметки релизов — `docs/release-notes/`.

@@ -74,8 +74,8 @@ describe('viewers', () => {
   });
 
   it('collapses tabs of one browser profile into one viewer', () => {
-    const first = open('10.0.0.5', 'Друг', 'shared-profile-01');
-    const second = open('10.0.0.5', 'Друг', 'shared-profile-01');
+    const first = open('192.168.1.42', 'Друг', 'shared-profile-01');
+    const second = open('192.168.1.42', 'Друг', 'shared-profile-01');
     expect(viewerCount()).toBe(1);
     expect(viewerIdentities()).toHaveLength(1);
     first.emit('close');
@@ -95,7 +95,7 @@ describe('viewers', () => {
 
   it('notifies on join and leave so the panel does not wait for the 30-second poll', () => {
     let changes = 0;
-    const socket = open('10.0.0.9', 'Гость', 'guest-profile-001', () => {
+    const socket = open('192.168.1.100', 'Гость', 'guest-profile-001', () => {
       changes += 1;
     });
     expect(changes).toBe(1);
