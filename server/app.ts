@@ -7,7 +7,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { ZodError } from 'zod';
 import type { WsMessage } from '../shared/types.ts';
 import { authStatus, login, logout, requestAuthorized, requireAuth } from './auth.ts';
-import { projectRoot } from './config.ts';
+import { ownerMode, projectRoot } from './config.ts';
 import { connectionManager } from './connection.ts';
 import { AccError } from './errors.ts';
 import { eventLog } from './events.ts';
@@ -32,7 +32,13 @@ import { insightsRouter } from './routes/insights.ts';
 import { timersRouter } from './routes/timers.ts';
 import { scenesRouter } from './routes/scenes.ts';
 import { currentVersion } from './update.ts';
-import { trackViewer, sanitizeNick } from './viewers.ts';
+import {
+  sanitizeClientId,
+  sanitizeNick,
+  trackViewer,
+  viewerCount,
+  viewerIdentities,
+} from './viewers.ts';
 import { getNowPlaying, nowPlaying } from './nowPlaying.ts';
 import { timerEvents, timerState } from './timers.ts';
 
@@ -259,10 +265,20 @@ export function createApp(): AppBundle {
     }
   };
 
+  const broadcastViewers = () => {
+    if (!ownerMode()) return;
+    broadcast({
+      type: 'viewers',
+      data: { viewers: viewerCount(), viewersList: viewerIdentities() },
+    });
+  };
+
   wss.on('connection', (ws, req) => {
-    // Ник приходит в адресе WS-запроса (?nick=…) — его выбрали на экране входа перед панелью.
-    const nick = sanitizeNick(new URL(req.url ?? '/ws', 'http://local').searchParams.get('nick'));
-    trackViewer(ws, req.socket.remoteAddress, nick);
+    // Ник и id браузерного профиля приходят в адресе WS-запроса (?nick=…&client=…).
+    const params = new URL(req.url ?? '/ws', 'http://local').searchParams;
+    const nick = sanitizeNick(params.get('nick'));
+    const client = sanitizeClientId(params.get('client'));
+    trackViewer(ws, req.socket.remoteAddress, nick, client, broadcastViewers);
     const socket = ws as WebSocket & { isAlive?: boolean };
     socket.isAlive = true;
     socket.on('pong', () => {

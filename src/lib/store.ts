@@ -18,6 +18,7 @@ import type {
   WsMessage,
 } from '@shared/types';
 import { api, errorMessage } from './api';
+import { clientId } from './clientId';
 import { nick } from './nick';
 
 export type ToastKind = 'ok' | 'error' | 'info';
@@ -47,6 +48,7 @@ export const store = reactive({
   backupsLoaded: false,
   insights: null as RepoInsights | null,
   presence: { online: null as number | null, viewers: null as number | null, windowSec: 600 },
+  viewersList: [] as Array<{ nick: string | null; address: string }>,
   wsState: 'offline' as 'offline' | 'connecting' | 'online',
   nowPlaying: null as NowPlayingStatus | null,
   timers: null as TimerState | null,
@@ -429,6 +431,15 @@ function handleWsMessage(raw: string): void {
       else pushToast('error', done?.error || 'Таймер сна сработал, но пауза не прошла');
       break;
     }
+    case 'viewers': {
+      const payload = message.data as {
+        viewers?: number;
+        viewersList?: Array<{ nick: string | null; address: string }>;
+      };
+      if (Array.isArray(payload?.viewersList)) store.viewersList = payload.viewersList;
+      if (typeof payload?.viewers === 'number') store.presence.viewers = payload.viewers;
+      break;
+    }
     case 'event': {
       const event = message.data as AccEvent;
       if (!event?.id) return;
@@ -456,8 +467,11 @@ export function connectWs(): void {
   }
   store.wsState = 'connecting';
   const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-  const nickQuery = nick.value ? `?nick=${encodeURIComponent(nick.value)}` : '';
-  const next = new WebSocket(`${protocol}://${window.location.host}/ws${nickQuery}`);
+  const params = new URLSearchParams();
+  if (nick.value) params.set('nick', nick.value);
+  params.set('client', clientId);
+  const query = params.toString();
+  const next = new WebSocket(`${protocol}://${window.location.host}/ws${query ? `?${query}` : ''}`);
   socket = next;
   next.addEventListener('open', () => {
     store.wsState = 'online';

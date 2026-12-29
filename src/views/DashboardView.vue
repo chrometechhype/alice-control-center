@@ -248,12 +248,15 @@ async function loadOwnerStrip(): Promise<void> {
   }
 }
 
-const ownerWho = computed(() => {
-  const list = ownerStrip.value?.viewersList ?? [];
-  return list
+const ownerViewers = computed(() =>
+  store.viewersList.length ? store.viewersList : ownerStrip.value?.viewersList ?? [],
+);
+
+const ownerWho = computed(() =>
+  ownerViewers.value
     .map((viewer) => viewer.nick ?? (viewer.address === 'loopback' ? 'этот компьютер' : viewer.address))
-    .join(', ');
-});
+    .join(', '),
+);
 
 onMounted(() => {
   void refreshBackups().catch(() => undefined);
@@ -355,7 +358,7 @@ watch(
         у {{ store.insights.latest.version }}
       </span>
       <span
-        v-if="ownerStrip?.viewersList?.length"
+        v-if="ownerViewers.length"
         class="owner-strip__item"
         title="Кто открыл панель прямо сейчас: ники, введённые перед входом, или адреса устройств, как их видит этот сервер. Список живёт только здесь и никуда не отправляется. Виден только владельцу."
       >

@@ -501,7 +501,8 @@ export interface WsMessage {
     | 'now-playing'
     | 'timers'
     | 'reminder'
-    | 'sleep-done';
+    | 'sleep-done'
+    | 'viewers';
   data: unknown;
 }
 

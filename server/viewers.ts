@@ -2,10 +2,13 @@ import type { WebSocket } from 'ws';
 
 /**
  * Кто прямо сейчас держит панель открытой на этом сервере. Счёт живёт только здесь: считаются
- * открытые WebSocket-соединения панели по адресу устройства и нику, выбранному на экране входа,
- * без истории, и никуда не отправляются. Две вкладки на одном устройстве — одно устройство.
+ * открытые WebSocket-соединения панели по идентификатору браузерного профиля (или адресу
+ * устройства, если старый клиент его не прислал) и нику, выбранному на экране входа, без истории,
+ * и никуда не отправляются. Две вкладки одного профиля — одно устройство; два профиля на одном
+ * компьютере и два устройства за одним NAT — разные зрители.
  */
 interface Viewer {
+  key: string;
   address: string;
   nick: string | null;
 }
@@ -30,27 +33,59 @@ export function sanitizeNick(raw: string | undefined | null): string | null {
   return cleaned.length >= 2 ? cleaned : null;
 }
 
-export function trackViewer(socket: WebSocket, address: string | undefined, nick?: string | null): void {
-  connections.set(socket, { address: normalize(address), nick: sanitizeNick(nick) });
+/** Идентификатор браузерного профиля из localStorage: только безопасный алфавит и разумная длина. */
+export function sanitizeClientId(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+  return cleaned.length >= 8 ? cleaned : null;
+}
+
+function identityKey(address: string, nick: string | null, client: string | null): string {
+  if (client) return `c:${client}`;
+  // Старый клиент без clientId: разные ники с одного адреса — разные люди (например, два профиля
+  // на одном компьютере), а вкладки без ника схлопываются по адресу.
+  return nick ? `a:${address}|n:${nick}` : `a:${address}`;
+}
+
+export function trackViewer(
+  socket: WebSocket,
+  address: string | undefined,
+  nick?: string | null,
+  client?: string | null,
+  onChange?: () => void,
+): void {
+  const normalized = normalize(address);
+  const cleanNick = sanitizeNick(nick);
+  const cleanClient = sanitizeClientId(client);
+  connections.set(socket, {
+    key: identityKey(normalized, cleanNick, cleanClient),
+    address: normalized,
+    nick: cleanNick,
+  });
+  let forgotten = false;
   const forget = (): void => {
+    if (forgotten) return;
+    forgotten = true;
     connections.delete(socket);
+    onChange?.();
   };
   socket.once('close', forget);
   socket.once('error', forget);
+  onChange?.();
 }
 
 export function viewerCount(): number {
-  return new Set([...connections.values()].map((viewer) => viewer.address)).size;
+  return new Set([...connections.values()].map((viewer) => viewer.key)).size;
 }
 
 export function viewerIdentities(): Array<{ nick: string | null; address: string }> {
-  const byAddress = new Map<string, string | null>();
+  const byKey = new Map<string, Viewer>();
   for (const viewer of connections.values()) {
-    const existing = byAddress.get(viewer.address);
-    // Ник первого соединения с устройства живёт, пока хотя бы одна вкладка открыта.
-    if (existing == null || viewer.nick) byAddress.set(viewer.address, viewer.nick ?? existing ?? null);
+    const existing = byKey.get(viewer.key);
+    // Ник последнего соединения с ником живёт, пока хотя бы одна вкладка этого профиля открыта.
+    if (!existing || viewer.nick) byKey.set(viewer.key, viewer);
   }
-  return [...byAddress.entries()]
-    .map(([address, nick]) => ({ address, nick }))
-    .sort((a, b) => a.address.localeCompare(b.address));
+  return [...byKey.values()]
+    .map((viewer) => ({ address: viewer.address, nick: viewer.nick }))
+    .sort((a, b) => a.address.localeCompare(b.address) || (a.nick ?? '').localeCompare(b.nick ?? ''));
 }
