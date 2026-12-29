@@ -383,7 +383,7 @@ watch(isConnected, (connected) => {
       </div>
 
       <div class="file-layout">
-        <aside class="card">
+        <aside class="card file-roots">
           <div class="card-title"><HardDrive :size="15" /> Разрешённые каталоги</div>
           <div class="category-list mt-12">
             <button
@@ -402,17 +402,6 @@ watch(isConnected, (connected) => {
                 {{ root.writable ? 'rw' : 'ro' }}
               </span>
             </button>
-          </div>
-          <div class="alert mt-12" :class="allowlistEnabled ? 'alert--info' : 'alert--warn'" style="font-size: 11px">
-            <Info :size="14" />
-            <div v-if="allowlistEnabled">
-              Каталоги заданы в backend. Отключите белые списки в настройках, чтобы открыть любой путь и
-              писать куда угодно. Предпросмотр — текст до 512 КБ, остальное только скачивание.
-            </div>
-            <div v-else>
-              Белый список выключен: поле «любой путь» в шапке открывает любой каталог, запись и удаление
-              разрешены по всей файловой системе станции.
-            </div>
           </div>
           <p v-if="rootsOnline && absentRoots.length" class="footnote mt-8" style="margin-left: 0">
             Нет на колонке: {{ absentRoots.map((root) => root.label.toLowerCase()).join(', ') }}.
@@ -530,6 +519,18 @@ watch(isConnected, (connected) => {
           </article>
         </div>
       </div>
+
+      <p class="footnote file-footnote">
+        <Info :size="13" />
+        <span v-if="allowlistEnabled">
+          Каталоги заданы в backend. Отключите белые списки в «Настройках», чтобы открыть любой путь.
+          Предпросмотр — текст до 512 КБ, остальное только скачивание.
+        </span>
+        <span v-else>
+          Белый список выключен: поле «любой путь» в шапке открывает любой каталог, запись и удаление
+          доступны по всей файловой системе станции.
+        </span>
+      </p>
     </template>
 
     <Modal
@@ -626,3 +627,36 @@ watch(isConnected, (connected) => {
     />
   </div>
 </template>
+
+<style scoped>
+.file-layout {
+  align-items: start;
+}
+
+.file-roots {
+  padding: 14px 14px;
+}
+
+.file-roots .category-item {
+  padding: 6px 10px;
+}
+
+.file-footnote {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: -6px;
+  font-size: 11px;
+}
+
+.file-footnote svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+@media (max-width: 860px) {
+  .file-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

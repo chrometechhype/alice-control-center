@@ -844,6 +844,89 @@ onMounted(() => {
           </div>
         </article>
 
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><Palette :size="15" /> Интерфейс</div>
+              <div class="card-sub">Оформление и частота обновления метрик</div>
+            </div>
+            <span v-if="saving" class="pill pill--muted"><LoaderCircle :size="12" class="spin" /> сохраняем</span>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-row__text">
+              <strong>Тема оформления</strong>
+              <span>Светлая, тёмная или как в системе.</span>
+            </div>
+            <div class="segmented segmented--fill" role="group" aria-label="Тема оформления">
+              <button
+                v-for="option in themeOptions"
+                :key="option.value"
+                type="button"
+                class="seg"
+                :class="{ active: themeMode === option.value }"
+                :disabled="saving || !settings"
+                @click="chooseTheme(option.value)"
+              >
+                <component :is="option.icon" :size="15" />
+                {{ option.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-row__text">
+              <strong>Интервал опроса</strong>
+              <span>Как часто backend читает метрики с колонки. Быстрее — больше нагрузки на SSH.</span>
+            </div>
+            <div class="setting-row__control">
+              <select
+                class="select"
+                style="width: 130px"
+                :value="settings?.pollIntervalMs ?? 5000"
+                :disabled="saving || !settings"
+                @change="onPollChange"
+              >
+                <option :value="2000">2 секунды</option>
+                <option :value="5000">5 секунд</option>
+                <option :value="10000">10 секунд</option>
+                <option :value="30000">30 секунд</option>
+                <option :value="60000">60 секунд</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-row__text">
+              <strong>Подключаться при запуске</strong>
+              <span>Автоматически восстанавливать SSH-соединение при старте backend.</span>
+            </div>
+            <div class="setting-row__control">
+              <button
+                type="button"
+                class="switch"
+                :class="{ on: settings?.autoConnect }"
+                :disabled="saving || !settings"
+                aria-label="Автоподключение при запуске"
+                @click="saveSetting({ autoConnect: !settings?.autoConnect })"
+              />
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-row__text">
+              <strong>Приветствие</strong>
+              <span>Короткое знакомство с панелью, станцией и контактом автора.</span>
+            </div>
+            <div class="setting-row__control">
+              <button type="button" class="btn btn--soft btn--sm" @click="openWelcome">
+                <Eye :size="14" />
+                Показать
+              </button>
+            </div>
+          </div>
+        </article>
       </div>
 
       <aside class="stack">
@@ -952,88 +1035,6 @@ onMounted(() => {
           </div>
         </article>
 
-        <article class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title"><Palette :size="15" /> Интерфейс</div>
-              <div class="card-sub">Оформление и частота обновления метрик</div>
-            </div>
-            <span v-if="saving" class="pill pill--muted"><LoaderCircle :size="12" class="spin" /> сохраняем</span>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-row__text">
-              <strong>Тема оформления</strong>
-              <span>Светлая, тёмная или как в системе.</span>
-            </div>
-            <div class="segmented segmented--fill" role="group" aria-label="Тема оформления">
-              <button
-                v-for="option in themeOptions"
-                :key="option.value"
-                type="button"
-                class="seg"
-                :class="{ active: themeMode === option.value }"
-                :disabled="saving || !settings"
-                @click="chooseTheme(option.value)"
-              >
-                <component :is="option.icon" :size="15" />
-                {{ option.label }}
-              </button>
-            </div>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-row__text">
-              <strong>Интервал опроса</strong>
-              <span>Как часто backend читает метрики с колонки. Быстрее — больше нагрузки на SSH.</span>
-            </div>
-            <div class="setting-row__control">
-              <select
-                class="select"
-                style="width: 130px"
-                :value="settings?.pollIntervalMs ?? 5000"
-                :disabled="saving || !settings"
-                @change="onPollChange"
-              >
-                <option :value="2000">2 секунды</option>
-                <option :value="5000">5 секунд</option>
-                <option :value="10000">10 секунд</option>
-                <option :value="30000">30 секунд</option>
-                <option :value="60000">60 секунд</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-row__text">
-              <strong>Подключаться при запуске</strong>
-              <span>Автоматически восстанавливать SSH-соединение при старте backend.</span>
-            </div>
-            <div class="setting-row__control">
-              <button
-                type="button"
-                class="switch"
-                :class="{ on: settings?.autoConnect }"
-                :disabled="saving || !settings"
-                aria-label="Автоподключение при запуске"
-                @click="saveSetting({ autoConnect: !settings?.autoConnect })"
-              />
-            </div>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-row__text">
-              <strong>Приветствие</strong>
-              <span>Короткое знакомство с панелью, станцией и контактом автора.</span>
-            </div>
-            <div class="setting-row__control">
-              <button type="button" class="btn btn--soft btn--sm" @click="openWelcome">
-                <Eye :size="14" />
-                Показать
-              </button>
-            </div>
-          </div>
-        </article>
 
         <article class="card">
           <div class="card-head">

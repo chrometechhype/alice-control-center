@@ -136,12 +136,13 @@ export function parseWpaNetworks(text: string, live: WpaLiveNetwork[] = []): Wif
     // same SSID stay distinguishable through their wpa_supplicant network id and BSSID.
     const matched = live.find((entry) => entry.ssid === ssid && !used.has(entry.id)) ?? null;
     if (matched) used.add(matched.id);
+    const fileBssid = normalizeBssid(blockValue(block.raw, 'bssid'));
     return {
       /** Stable per file: the panel uses it as a list key. */
       id: `${index}-${block.ssid ?? 'hidden'}`,
       networkId: matched?.id ?? null,
       ssid,
-      bssid: matched?.bssid ?? null,
+      bssid: matched?.bssid ?? fileBssid,
       current: matched ? /\bCURRENT\b/i.test(matched.flags) : false,
       psk: blockValue(block.raw, 'psk') ?? blockValue(block.raw, 'wep_key0'),
       keyMgmt: blockValue(block.raw, 'key_mgmt'),
@@ -150,6 +151,62 @@ export function parseWpaNetworks(text: string, live: WpaLiveNetwork[] = []): Wif
       disabled: blockValue(block.raw, 'disabled') === '1',
     };
   });
+}
+
+/** A pinned duplicate the user removed once: firmware keeps re-adding it on scans. */
+export interface WifiSuppression {
+  ssid: string;
+  bssid: string;
+}
+
+export function normalizeBssid(value: string | null | undefined): string | null {
+  const normalized = (value ?? '').trim().toLowerCase();
+  return normalized && normalized !== 'any' ? normalized : null;
+}
+
+function suppressionKey(ssid: string, bssid: string): string {
+  return `${ssid}\u0000${bssid}`;
+}
+
+function isSuppressedEntry(
+  entry: { ssid: string; bssid: string | null },
+  keys: Set<string>,
+): boolean {
+  const bssid = normalizeBssid(entry.bssid);
+  return Boolean(bssid && keys.has(suppressionKey(entry.ssid, bssid)));
+}
+
+/**
+ * Drops pinned duplicates the user already deleted, but only while another entry for the same SSID
+ * exists: removing the last entry would make the whole network disappear from the panel.
+ */
+export function filterSuppressedDuplicates(
+  networks: WifiConfigNetwork[],
+  suppressed: WifiSuppression[],
+): WifiConfigNetwork[] {
+  if (!suppressed.length) return networks;
+  const keys = new Set(suppressed.map((entry) => suppressionKey(entry.ssid, normalizeBssid(entry.bssid) ?? '')));
+  const visibleSsids = new Set(
+    networks.filter((network) => network.ssid && !isSuppressedEntry(network, keys)).map((network) => network.ssid),
+  );
+  return networks.filter(
+    (network) => !isSuppressedEntry(network, keys) || !visibleSsids.has(network.ssid),
+  );
+}
+
+/** Live network ids the guard must remove: suppressed pinned duplicates that still have a twin. */
+export function findSuppressedDuplicateIds(
+  live: Array<{ id: number; ssid: string; bssid: string | null }>,
+  suppressed: WifiSuppression[],
+): number[] {
+  if (!suppressed.length) return [];
+  const keys = new Set(suppressed.map((entry) => suppressionKey(entry.ssid, normalizeBssid(entry.bssid) ?? '')));
+  const visibleSsids = new Set(
+    live.filter((entry) => entry.ssid && !isSuppressedEntry(entry, keys)).map((entry) => entry.ssid),
+  );
+  return live
+    .filter((entry) => entry.ssid && isSuppressedEntry(entry, keys) && visibleSsids.has(entry.ssid))
+    .map((entry) => entry.id);
 }
 
 /** Masked copy for logs and the debug bundle: the password never leaves the panel in plain text. */
@@ -278,6 +335,16 @@ export function removeWpaNetwork(text: string, ssid: string): string {
   return `${header}${kept.length ? `${kept.join('\n\n')}\n` : ''}`;
 }
 
+/** Removes one config block by its file order, leaving same-SSID duplicates intact. */
+export function removeWpaNetworkBlock(text: string, index: number, ssid: string): string {
+  const parsed = parseWpaConfig(text);
+  const target = parsed.blocks[index];
+  if (!target || target.ssid !== ssid) return text;
+  const header = normaliseHeader(parsed.header);
+  const kept = parsed.blocks.filter((_, blockIndex) => blockIndex !== index).map((item) => item.raw);
+  return `${header}${kept.length ? `${kept.join('\n\n')}\n` : ''}`;
+}
+
 export function parseWpaStatus(text: string): Record<string, string> {
   const result: Record<string, string> = {};
   for (const line of text.split('\n')) {
@@ -346,6 +413,7 @@ export function parseScanResults(text: string): WifiScanEntry[] {
 export interface WifiReadResult {
   status: WifiStatus;
   configText: string;
+  liveNetworks: WpaLiveNetwork[];
 }
 
 const SECTION = '@@ACC_';
@@ -404,6 +472,7 @@ export function parseWifiRead(output: string): WifiReadResult {
   const state = status.wpa_state ?? '';
   return {
     configText: fileText,
+    liveNetworks,
     status: {
       available: Boolean(cliPath),
       cliPath: cliPath || null,

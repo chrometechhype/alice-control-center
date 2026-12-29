@@ -8,6 +8,7 @@ import { setListener, listenerInfo, rebindListener, startListening, stopListenin
 import { migrateLegacyDataOnStartup } from './migrate.ts';
 import { startPresence } from './presence.ts';
 import { initTimers, stopTimers } from './timers.ts';
+import { startWifiGuard, stopWifiGuard } from './wifiGuard.ts';
 
 // Must run before the journal, scenarios and timers load their files from dataDir.
 const migration = migrateLegacyDataOnStartup();
@@ -28,6 +29,7 @@ if (migration.migrated) {
 initAutomation();
 startPresence();
 initTimers();
+startWifiGuard();
 
 const { server } = createApp();
 const port = Number(process.env.ACC_PORT ?? 8722);
@@ -64,6 +66,7 @@ const shutdown = () => {
   if (shuttingDown) return;
   shuttingDown = true;
   stopTimers();
+  stopWifiGuard();
   connectionManager.dispose();
   void stopListening().finally(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();

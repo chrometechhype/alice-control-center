@@ -431,6 +431,10 @@ onMounted(() => {
         </p>
       </div>
       <div class="page-head__actions">
+        <button class="btn btn--primary" :disabled="!listing" @click="openPublish">
+          <Plus :size="15" />
+          Опубликовать
+        </button>
         <button class="btn" :disabled="loading || !isConnected" @click="load(true)">
           <RefreshCw :size="15" :class="{ spin: loading }" />
           Пересканировать
@@ -473,10 +477,10 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="split">
-        <article class="card card--flush">
+      <div class="split sounds-layout">
+        <article class="card card--flush sounds-list-card">
           <div class="file-toolbar">
-            <div class="search" style="flex: 1; min-width: 200px">
+            <div class="search" style="flex: 1; min-width: 180px">
               <Search :size="14" />
               <input v-model="query" class="input" placeholder="Поиск по имени или пути…" />
             </div>
@@ -494,17 +498,13 @@ onMounted(() => {
               </button>
             </div>
             <span class="pill pill--muted">{{ filtered.length }} из {{ listing?.files.length ?? 0 }}</span>
-            <button class="btn btn--primary btn--sm" :disabled="!listing" @click="openPublish">
-              <Plus :size="14" />
-              Опубликовать
-            </button>
           </div>
 
           <div v-if="loading && !listing" class="empty" style="padding: 34px">
             <LoaderCircle :size="20" class="spin" />
             <p>Сканируем каталоги звуков…</p>
           </div>
-          <div v-else-if="filtered.length" class="list scroll-pane">
+          <div v-else-if="filtered.length" class="list scroll-pane sounds-list">
             <div
               v-for="file in filtered"
               :key="file.path"
@@ -588,7 +588,7 @@ onMounted(() => {
           </EmptyState>
         </article>
 
-        <aside class="stack">
+        <aside class="stack sounds-side">
           <article class="card">
             <div class="card-head">
               <div class="card-title"><Volume2 :size="15" /> Громкость станции</div>
@@ -601,7 +601,7 @@ onMounted(() => {
               <div class="card-title"><Package :size="15" /> Категории</div>
               <span class="pill pill--muted">{{ categories.length }}</span>
             </div>
-            <div class="category-list scroll-pane scroll-pane--tight">
+            <div class="category-list scroll-pane scroll-pane--tight sounds-categories">
               <button
                 type="button"
                 class="category-item"
@@ -898,3 +898,35 @@ onMounted(() => {
     />
   </div>
 </template>
+
+<style scoped>
+.sounds-layout {
+  align-items: stretch;
+}
+
+/* The list card takes the height of the right column without letting 90 rows size the grid row. */
+.sounds-list-card {
+  display: flex;
+  flex-direction: column;
+  height: 0;
+  min-height: 100%;
+}
+
+.sounds-list {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+.sounds-categories {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.sounds-categories .category-item {
+  min-width: 0;
+  padding: 6px 10px;
+  font-size: 11.5px;
+}
+</style>

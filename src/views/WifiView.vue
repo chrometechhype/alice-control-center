@@ -150,9 +150,15 @@ async function forget(): Promise<void> {
   if (!network) return;
   forgetting.value = true;
   try {
+    const blockIndex = Number.parseInt(network.id, 10);
     await api.post(
       '/wifi/forget',
-      { ssid: network.ssid, id: network.networkId ?? undefined, confirm: true },
+      {
+        ssid: network.ssid,
+        id: network.networkId ?? undefined,
+        blockIndex: Number.isInteger(blockIndex) ? blockIndex : undefined,
+        confirm: true,
+      },
       45_000,
     );
     forgetTarget.value = null;

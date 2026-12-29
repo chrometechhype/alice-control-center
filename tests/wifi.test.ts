@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  filterSuppressedDuplicates,
+  findSuppressedDuplicateIds,
   maskWpaConfig,
+  normalizeBssid,
   parseScanResults,
   parseWifiRead,
   parseWpaLiveNetworks,
   parseWpaNetworks,
   parseWpaStatus,
   removeWpaNetwork,
+  removeWpaNetworkBlock,
   upsertWpaNetwork,
   validateWifiInput,
 } from '../server/wifi.ts';
@@ -251,5 +255,68 @@ describe('live networks and duplicate SSIDs', () => {
   it('removes every block with the forgotten SSID', () => {
     const next = removeWpaNetwork(`${CONFIG}network={\n    ssid="Дом"\n    psk="again"\n}\n`, 'Дом');
     expect(parseWpaNetworks(next).map((item) => item.ssid)).toEqual(['Guest']);
+  });
+
+  it('removes one duplicate block by index and keeps the twin intact', () => {
+    const duplicated = [
+      'ctrl_interface=/var/run/wpa_supplicant',
+      'update_config=1',
+      '',
+      'network={',
+      '    ssid="Sasha_5G"',
+      '    psk="one"',
+      '}',
+      '',
+      'network={',
+      '    ssid="Sasha_5G"',
+      '    psk="one"',
+      '    bssid=5e:2b:48:b3:05:35',
+      '}',
+      '',
+    ].join('\n');
+    const withoutPinned = removeWpaNetworkBlock(duplicated, 1, 'Sasha_5G');
+    expect(parseWpaNetworks(withoutPinned)).toHaveLength(1);
+    expect(withoutPinned).not.toContain('bssid=5e:2b:48:b3:05:35');
+    expect(withoutPinned).toContain('ssid="Sasha_5G"');
+    expect(removeWpaNetworkBlock(duplicated, 9, 'Sasha_5G')).toBe(duplicated);
+    expect(removeWpaNetworkBlock(duplicated, 0, 'Other')).toBe(duplicated);
+  });
+
+  it('reads a pinned BSSID from the file even when no live entry matched', () => {
+    const networks = parseWpaNetworks('network={\n    ssid="Sasha_5G"\n    bssid=5E:2B:48:B3:05:35\n}\n');
+    expect(networks[0].bssid).toBe('5e:2b:48:b3:05:35');
+    expect(normalizeBssid('any')).toBeNull();
+  });
+
+  it('hides a suppressed pinned duplicate while its generic twin stays visible', () => {
+    const config = [
+      'network={',
+      '    ssid="Sasha_5G"',
+      '    psk="sam12345"',
+      '}',
+      '',
+      'network={',
+      '    ssid="Sasha_5G"',
+      '    psk="sam12345"',
+      '    bssid=5e:2b:48:b3:05:35',
+      '}',
+    ].join('\n');
+    const live = parseWpaLiveNetworks('6\tSasha_5G\tany\t[CURRENT]\n7\tSasha_5G\t5e:2b:48:b3:05:35\t');
+    const networks = parseWpaNetworks(config, live);
+    const suppressed = [{ ssid: 'Sasha_5G', bssid: '5E:2B:48:B3:05:35' }];
+    const visible = filterSuppressedDuplicates(networks, suppressed);
+    expect(visible.map((network) => network.networkId)).toEqual([6]);
+    expect(visible[0].current).toBe(true);
+    // Without the generic twin the pinned entry is the only way to see the network — keep it.
+    expect(filterSuppressedDuplicates([networks[1]], suppressed).map((network) => network.networkId)).toEqual([7]);
+    expect(filterSuppressedDuplicates(networks, [{ ssid: 'Sasha_5G', bssid: 'aa:bb:cc:dd:ee:ff' }])).toHaveLength(2);
+  });
+
+  it('picks only recreated suppressed ids that still have a visible twin to remove', () => {
+    const live = parseWpaLiveNetworks(
+      '6\tSasha_5G\tany\t[CURRENT]\n7\tSasha_5G\t5e:2b:48:b3:05:35\t\n8\tOther\t11:22:33:44:55:66\t',
+    );
+    expect(findSuppressedDuplicateIds(live, [{ ssid: 'Sasha_5G', bssid: '5e:2b:48:b3:05:35' }])).toEqual([7]);
+    expect(findSuppressedDuplicateIds(live.slice(1), [{ ssid: 'Sasha_5G', bssid: '5e:2b:48:b3:05:35' }])).toEqual([]);
   });
 });

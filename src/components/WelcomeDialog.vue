@@ -81,9 +81,9 @@ function goSetup(): void {
         </div>
 
         <a class="tg-card" href="https://t.me/mirrorvor" target="_blank" rel="noopener noreferrer">
-          <img class="tg-avatar" src="/telegram/avatar.jpg" alt="Аватар Alexandr T." width="56" height="56" />
+          <img class="tg-avatar" src="/telegram/avatar.jpg" alt="Аватар mirror" width="56" height="56" />
           <span class="tg-info">
-            <strong>Alexandr T.</strong>
+            <strong>mirror</strong>
             <span>@mirrorvor · ТГК @mirrorvorhype</span>
             <span class="tg-note">Напишите, что добавить или что не работает — я читаю всё.</span>
           </span>

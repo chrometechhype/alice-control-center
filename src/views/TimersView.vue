@@ -588,7 +588,26 @@ onUnmounted(() => {
 
 <style scoped>
 .timer-grid {
-  align-items: start;
+  align-items: stretch;
+}
+
+.timer-grid > .card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.timer-grid .sleep-set {
+  flex: 1;
+}
+
+.sleep-card .sleep-set {
+  justify-content: space-between;
+}
+
+.reminder-card .reminder-form {
+  flex: 1;
+  justify-content: space-between;
 }
 
 .sleep-active {

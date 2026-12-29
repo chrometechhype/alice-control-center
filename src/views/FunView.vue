@@ -481,65 +481,50 @@ async function restoreNative(): Promise<void> {
       </div>
 
       <article class="card fun-status">
-        <div class="row-wrap" style="justify-content: space-between">
-          <div class="row" style="gap: 12px">
-            <div class="empty-icon fun-icon">
-              <Sparkles :size="19" />
-            </div>
-            <div>
-              <div style="font-size: 14px; font-weight: 680">Сценарий на {{ zoneCount }} {{ zoneCount === 1 ? 'зоне' : 'зонах' }}</div>
-              <div class="muted" style="font-size: 11.5px">Тип управления: <span class="mono">{{ ledKind }}</span> · кадры отправляются на устройство</div>
-            </div>
+        <div class="fun-icon"><Sparkles :size="18" /></div>
+        <div class="fun-status__copy">
+          <div class="fun-status__title">
+            Сценарий на {{ zoneCount }} {{ zoneCount === 1 ? 'зоне' : 'зонах' }}
+            <span class="muted">· {{ ledKind }}</span>
           </div>
+          <div class="muted fun-status__sub">
+            Кадры уходят на устройство. «Без таймаута» повторяет сцену, пока не нажмёте «Остановить» или «Выключить».
+          </div>
+        </div>
+        <div class="fun-status__controls">
           <span v-if="animationRunning" class="pill pill--primary">
             {{ runningLoop ? 'идёт без таймаута' : 'идёт анимация' }}
           </span>
           <span v-else class="pill pill--ok">кольцо доступно</span>
-        </div>
-
-        <div class="fun-status__row">
-          <div class="row" style="gap: 12px; min-width: 0">
-            <div class="empty-icon fun-icon">
-              <RotateCcw :size="18" />
-            </div>
-            <div style="min-width: 0">
-              <div style="font-size: 13.5px; font-weight: 680">Работать без таймаута</div>
-              <div class="muted" style="font-size: 11.5px">
-                Сцена повторяется, пока не нажмёте «Остановить», «Выключить» или «Штатный режим».
-                Действует и на свои сохранённые сцены.
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="switch"
-            :class="{ on: loop }"
-            role="switch"
-            :aria-checked="loop"
-            aria-label="Работать без таймаута"
-            @click="toggleLoop"
-          />
+          <span class="fun-loop" title="Сцена повторяется, пока вы её не остановите. Действует и на свои сохранённые сцены.">
+            <span>Без таймаута</span>
+            <button
+              type="button"
+              class="switch"
+              :class="{ on: loop }"
+              role="switch"
+              :aria-checked="loop"
+              aria-label="Работать без таймаута"
+              @click="toggleLoop"
+            />
+          </span>
         </div>
       </article>
 
-      <article v-if="presetsLoading || presets.length" class="card">
+      <article v-if="presetsLoading || presets.length" class="card fun-presets">
         <div class="card-head">
-          <div>
-            <div class="card-title"><Sparkles :size="15" /> Мои сцены</div>
-            <div class="card-sub">Сохранённые вами сцены — сверху, первыми</div>
-          </div>
+          <div class="card-title"><Sparkles :size="15" /> Мои сцены</div>
           <span v-if="presets.length" class="pill pill--primary">{{ presets.length }}</span>
         </div>
-        <div v-if="presetsLoading" class="muted mt-12" style="font-size: 12px">Загружаем сохранённые сцены…</div>
-        <div v-else class="preset-list mt-12">
+        <div v-if="presetsLoading" class="muted mt-8" style="font-size: 12px">Загружаем сохранённые сцены…</div>
+        <div v-else class="preset-list fun-preset-list scroll-pane">
           <div v-for="preset in presets" :key="preset.id" class="preset-row">
             <div class="preset-info">
               <strong>{{ preset.name }}</strong>
               <span>{{ preset.frames.length }} кадров · {{ preset.fps }} fps</span>
             </div>
-            <button class="btn btn--soft btn--sm" :disabled="Boolean(busyScene)" @click="runPreset(preset)">
+            <button class="btn btn--soft btn--icon btn--sm" :disabled="Boolean(busyScene)" title="Запустить" @click="runPreset(preset)">
               <Play :size="14" />
-              Запустить
             </button>
             <button class="btn btn--ghost btn--icon btn--sm" title="Удалить сцену" @click="removePreset(preset)">
               <Trash2 :size="14" />
@@ -548,18 +533,18 @@ async function restoreNative(): Promise<void> {
         </div>
       </article>
 
-      <div class="scene-grid">
+      <div class="scene-grid fun-scene-grid">
         <button
           v-for="scene in scenes"
           :key="scene.key"
           type="button"
-          class="scene-card"
+          class="scene-card fun-scene-card"
           :disabled="Boolean(busyScene)"
           @click="runScene(scene)"
         >
           <span class="scene-preview" :style="{ background: scene.gradient }">
-            <LoaderCircle v-if="busyScene === scene.key" :size="22" class="spin" />
-            <Sparkles v-else :size="20" />
+            <LoaderCircle v-if="busyScene === scene.key" :size="20" class="spin" />
+            <Sparkles v-else :size="17" />
           </span>
           <span class="scene-body">
             <span style="min-width: 0">
@@ -571,50 +556,39 @@ async function restoreNative(): Promise<void> {
         </button>
       </div>
 
-      <article class="card">
-        <div class="card-head">
-          <div>
-            <div class="card-title"><Wand2 :size="15" /> ИИ-генератор</div>
-            <div class="card-sub">OpenAI-совместимый ИИ сам подберёт FPS и нарисует сцену</div>
-          </div>
+      <article class="card fun-ai">
+        <div class="fun-ai__head">
+          <div class="card-title"><Wand2 :size="15" /> ИИ-генератор</div>
           <span class="pill" :class="aiReady ? 'pill--ok' : 'pill--warn'">{{ aiProviderLabel }}</span>
         </div>
 
-        <div v-if="!aiReady" class="alert alert--info mt-12">
+        <div v-if="!aiReady" class="alert alert--info mt-8">
           <Info :size="15" />
           <div>
-            Выберите провайдера и модель в
-            <RouterLink to="/settings">«Настройках» → «ИИ-генератор»</RouterLink>. Подойдёт любой
-            OpenAI-совместимый сервер: OpenAI, OpenRouter, Groq, Ollama, LM Studio или свой.
+            Настройте ИИ в
+            <RouterLink to="/settings">«Настройках» → «ИИ-генератор»</RouterLink>: OpenAI, OpenRouter,
+            Groq, Ollama, LM Studio или свой сервер.
           </div>
         </div>
 
-        <div class="form-grid mt-12">
-          <label class="field">
-            <span class="field-label">Какую сцену нарисовать?</span>
-            <textarea
-              v-model="aiPrompt"
-              class="textarea"
-              rows="3"
-              maxlength="240"
-              placeholder="Например: плавное северное сияние зелёным и фиолетовым, тёплое огненное мерцание или мягкий ритмичный пульс"
-            />
-          </label>
-          <div class="row-wrap" style="align-items: center; gap: 12px">
-            <button class="btn btn--primary" :disabled="aiBusy || !aiPrompt.trim() || !zoneCount || !aiReady" @click="generateScene">
-              <LoaderCircle v-if="aiBusy" :size="15" class="spin" />
-              <Sparkles v-else :size="15" />
-              {{ aiBusy ? 'ИИ рисует сцену…' : 'Сгенерировать' }}
-            </button>
-            <span class="muted" style="font-size: 11.5px">
-              {{ aiReady ? 'FPS и кадры выберет ИИ' : 'Сначала настройте ИИ' }}
-            </span>
-          </div>
-          <p class="field-hint">
-            Модель получает описание и возвращает готовые RGB-кадры с подобранной скоростью. Сцена
-            сразу сохраняется в «Мои сцены». Запрос уходит только на выбранный вами сервер.
-          </p>
+        <div class="fun-ai__form">
+          <textarea
+            v-model="aiPrompt"
+            class="textarea"
+            rows="2"
+            maxlength="240"
+            aria-label="Какую сцену нарисовать?"
+            placeholder="Опишите сцену: северное сияние, огненное мерцание, мягкий пульс…"
+          />
+          <button class="btn btn--primary" :disabled="aiBusy || !aiPrompt.trim() || !zoneCount || !aiReady" @click="generateScene">
+            <LoaderCircle v-if="aiBusy" :size="15" class="spin" />
+            <Sparkles v-else :size="15" />
+            {{ aiBusy ? 'ИИ рисует…' : 'Сгенерировать' }}
+          </button>
         </div>
+        <p class="field-hint fun-ai__hint">
+          ИИ вернёт RGB-кадры и FPS, сцена сразу сохранится в «Мои сцены». Запрос уходит только на выбранный вами сервер.
+        </p>
       </article>
 
       <details class="card card--soft help-fold">
@@ -660,24 +634,158 @@ async function restoreNative(): Promise<void> {
 </template>
 
 <style scoped>
+.page {
+  gap: 16px;
+  padding-bottom: 28px;
+}
+
+.fun-status {
+  display: flex;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 12px 16px;
+  flex-wrap: wrap;
+}
+
 .fun-icon {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   flex: none;
   border-radius: 12px;
   background: var(--primary-soft);
   color: var(--primary);
 }
 
-.fun-status__row {
+.fun-status__copy {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.fun-status__title {
+  font-size: 13.5px;
+  font-weight: 680;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fun-status__sub {
+  font-size: 11.5px;
+  margin-top: 2px;
+}
+
+.fun-status__controls {
+  display: flex;
+  align-items: center;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.fun-loop {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.fun-presets {
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fun-preset-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0;
+  border-top: 0;
+  max-height: 216px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.fun-preset-list .preset-row {
+  padding: 6px 8px;
+  border-radius: 12px;
+  gap: 6px;
+}
+
+.fun-preset-list .preset-info strong {
+  font-size: 12px;
+}
+
+.fun-preset-list .preset-info span {
+  font-size: 10.5px;
+}
+
+.fun-scene-grid.scene-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.fun-scene-card {
+  flex-direction: row;
+}
+
+.fun-scene-card .scene-preview {
+  width: 56px;
+  height: auto;
+  align-self: stretch;
+}
+
+.fun-scene-card .scene-body {
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+
+.fun-scene-card .scene-title {
+  font-size: 12.5px;
+}
+
+.fun-scene-card .scene-desc {
+  font-size: 10.5px;
+  min-height: 0;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: 1.35;
+}
+
+.fun-ai {
+  padding: 14px 16px;
+}
+
+.fun-ai__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 16px;
+  gap: 10px;
   flex-wrap: wrap;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px dashed var(--line);
+}
+
+.fun-ai__form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+  margin-top: 10px;
+}
+
+.fun-ai__form .textarea {
+  min-height: 44px;
+  height: 44px;
+  resize: vertical;
+  padding: 9px 12px;
+  line-height: 1.35;
+}
+
+.fun-ai__hint {
+  margin-top: 6px;
 }
 
 .fun-help__grid {
@@ -686,8 +794,26 @@ async function restoreNative(): Promise<void> {
   gap: 12px 20px;
 }
 
+@media (max-width: 1100px) {
+  .fun-scene-grid.scene-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 720px) {
-  .fun-help__grid {
+  .fun-help__grid,
+  .fun-preset-list,
+  .fun-ai__form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fun-preset-list {
+    max-height: 260px;
+  }
+}
+
+@media (max-width: 520px) {
+  .fun-scene-grid.scene-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

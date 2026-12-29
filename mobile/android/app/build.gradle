@@ -11,8 +11,8 @@ android {
         applicationId "com.chrometechhype.alicecontrolcenter"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 21000
-        versionName "2.1.0"
+        versionCode 21001
+        versionName "2.1.1"
         // The Node runtime alone is ~85 MB per ABI, and three of them made this APK 269 MB. Which ABIs
         // get packaged is decided by the `splits` block below; listing them here as well is a build error.
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

@@ -6,14 +6,25 @@ import { eventLog } from '../events.ts';
 import { asyncRoute, sendOk } from '../http.ts';
 import { shQuote } from '../util.ts';
 import {
+  filterSuppressedDuplicates,
+  normalizeBssid,
   parseScanResults,
   parseWifiRead,
   removeWpaNetwork,
+  removeWpaNetworkBlock,
   upsertWpaNetwork,
   validateWifiInput,
   wifiReadCommand,
   type WifiConnectInput,
 } from '../wifi.ts';
+import {
+  cleanupSuppressedDuplicates,
+  clearWifiSuppressions,
+  filterWifiStatus,
+  loadWifiSuppressions,
+  statusHasSuppressedDuplicates,
+  suppressWifiDuplicate,
+} from '../wifiGuard.ts';
 
 export const wifiRouter = Router();
 
@@ -78,7 +89,10 @@ wifiRouter.get(
   '/status',
   asyncRoute(async (_req, res) => {
     const { status } = await readState();
-    sendOk(res, status);
+    if (statusHasSuppressedDuplicates(status)) {
+      void cleanupSuppressedDuplicates().catch(() => undefined);
+    }
+    sendOk(res, filterWifiStatus(status));
   }),
 );
 
@@ -170,7 +184,7 @@ wifiRouter.post(
     const state = await readState();
     sendOk(res, {
       connected: true,
-      status: state.status,
+      status: filterWifiStatus(state.status),
       ip: after.ip,
       message: `Станция переключилась на «${input.ssid}» без перезагрузки`,
     });
@@ -184,6 +198,7 @@ wifiRouter.post(
       .object({
         ssid: z.string().min(1),
         id: z.number().int().min(0).max(10_000).optional(),
+        blockIndex: z.number().int().min(0).max(10_000).optional(),
         confirm: z.literal(true),
       })
       .safeParse(req.body);
@@ -192,72 +207,172 @@ wifiRouter.post(
     }
     const ssid = parsed.data.ssid;
     const networkId = parsed.data.id;
+    const blockIndex = parsed.data.blockIndex;
     const before = await readState();
     const { status, configText } = before;
     if (!status.configPath) {
       throw new AccError('WIFI_CONFIG_MISSING', 'Файл wpa_supplicant.conf не найден', 409);
     }
+    const name = shQuote(safeInterface(status.interface));
+    const liveBefore = before.status.networks.filter(
+      (network) => network.ssid === ssid && network.networkId != null,
+    ).length;
+    const blockBefore = before.status.networks.filter((network) => network.ssid === ssid).length;
 
-    // Preferred path: remove the exact live network through wpa_cli and persist with save_config.
-    // wpa_supplicant owns the file while update_config=1 and silently merges duplicates back from
-    // memory if the file is rewritten underneath it; remove_network is the only edit it honours.
-    if (networkId != null) {
-      const liveTarget = before.status.networks.find((network) => network.networkId === networkId);
-      if (liveTarget) {
-        const name = shQuote(safeInterface(status.interface));
-        const script = [
-          `wpa_cli -i ${name} remove_network ${networkId} 2>&1`,
-          `wpa_cli -i ${name} save_config 2>&1`,
-        ].join('\n');
-        const adapter = await connectionManager.awaitReady(9_000);
-        const removed = await adapter.exec(script, { timeoutMs: 15_000, maxBytes: 20_000 });
-        const afterRemove = await readState();
-        const stillLive = afterRemove.status.networks.some(
-          (network) => network.networkId === networkId,
+    // The panel sends both the live id and the config block order. Older clients send only the
+    // SSID: treat that as "remove every entry for this SSID" instead of silently doing nothing.
+    const targetLiveId =
+      networkId != null &&
+      before.status.networks.some((network) => network.networkId === networkId && network.ssid === ssid)
+        ? networkId
+        : blockIndex != null && before.status.networks[blockIndex]?.ssid === ssid
+          ? before.status.networks[blockIndex].networkId
+          : null;
+    const removeIndex =
+      blockIndex != null && before.status.networks[blockIndex]?.ssid === ssid
+        ? blockIndex
+        : networkId != null
+          ? before.status.networks.findIndex(
+              (network) => network.networkId === networkId && network.ssid === ssid,
+            )
+          : -1;
+
+    const targetNetwork =
+      removeIndex >= 0
+        ? before.status.networks[removeIndex]
+        : targetLiveId != null
+          ? before.status.networks.find((network) => network.networkId === targetLiveId) ?? null
+          : null;
+    const targetBssid = normalizeBssid(targetNetwork?.bssid);
+    const targetId = targetNetwork?.id ?? null;
+    const targetIsPinnedDuplicate =
+      Boolean(targetId && targetBssid) &&
+      before.status.networks.some((network) => network.ssid === ssid && network.id !== targetId);
+
+    const replyRemoved = (message: string, removedId: number | null, state: string, networks: typeof before.status.networks) => {
+      // maind recreates a BSSID-pinned twin on the next scan even after remove_network + save_config;
+      // remember a removed duplicate so the panel keeps it hidden and the guard removes it again.
+      if (targetIsPinnedDuplicate && targetBssid) {
+        suppressWifiDuplicate(ssid, targetBssid);
+      } else if (!targetBssid && targetNetwork) {
+        clearWifiSuppressions(ssid);
+      }
+      void cleanupSuppressedDuplicates().catch(() => undefined);
+      const visibleNetworks = filterSuppressedDuplicates(networks, loadWifiSuppressions());
+      eventLog.append({
+        level: 'warn',
+        module: 'wifi',
+        operation: 'forget',
+        result: 'ok',
+        message,
+        details: { ssid, id: removedId, state, suppressedBssid: targetIsPinnedDuplicate ? targetBssid : null },
+      });
+      sendOk(res, { removed: ssid, id: removedId, state, networks: visibleNetworks });
+    };
+
+    // Preferred path: remove the exact live network(s) through wpa_cli and persist with save_config.
+    // wpa_supplicant owns the file while update_config=1 and silently merges removed entries back
+    // from memory if the file is rewritten underneath it; remove_network is the only edit it honours.
+    const targetIds =
+      targetLiveId != null
+        ? [targetLiveId]
+        : networkId == null && blockIndex == null
+          ? before.status.networks
+              .filter((network) => network.ssid === ssid && network.networkId != null)
+              .map((network) => network.networkId as number)
+          : [];
+    if (targetIds.length) {
+      const script = [
+        ...targetIds.map((id) => `wpa_cli -i ${name} remove_network ${id} 2>&1`),
+        `wpa_cli -i ${name} save_config 2>&1`,
+      ].join('\n');
+      const adapter = await connectionManager.awaitReady(9_000);
+      await adapter.exec(script, { timeoutMs: 15_000, maxBytes: 20_000 });
+      const afterCli = await readState();
+      const liveAfter = afterCli.status.networks.filter(
+        (network) => network.ssid === ssid && network.networkId != null,
+      ).length;
+      const blocksAfter = afterCli.status.networks.filter((network) => network.ssid === ssid).length;
+      // Both the live entry and the file block must be gone: remove_network without a successful
+      // save_config would otherwise leave the duplicate in wpa_supplicant.conf to return on reload.
+      const removed =
+        targetLiveId != null
+          ? !afterCli.status.networks.some((network) => network.networkId === targetLiveId) &&
+            blocksAfter === blockBefore - 1
+          : liveAfter === 0 && blocksAfter === 0;
+      if (removed) {
+        replyRemoved(
+          targetLiveId != null
+            ? `Wi-Fi: сеть «${ssid}» (id ${targetLiveId}) удалена через wpa_cli`
+            : `Wi-Fi: все записи «${ssid}» удалены через wpa_cli`,
+          targetLiveId,
+          afterCli.status.state,
+          afterCli.status.networks,
         );
-        const sameBefore = before.status.networks.filter((n) => n.ssid === ssid).length;
-        const sameAfter = afterRemove.status.networks.filter((n) => n.ssid === ssid).length;
-        if (!stillLive || sameAfter < sameBefore) {
-          eventLog.append({
-            level: 'warn',
-            module: 'wifi',
-            operation: 'forget',
-            result: 'ok',
-            message: `Wi-Fi: сеть «${ssid}» (id ${networkId}) удалена через wpa_cli`,
-            details: { ssid, id: networkId, state: afterRemove.status.state },
-          });
-          sendOk(res, {
-            removed: ssid,
-            id: networkId,
-            state: afterRemove.status.state,
-            networks: afterRemove.status.networks,
-          });
-          return;
-        }
-        if (!/^\s*OK\s*$/m.test(`${removed.stdout}\n${removed.stderr}`)) {
-          // Fall through to the file rewrite below; it removes every block of this SSID.
-        }
+        return;
       }
     }
 
-    // File-level fallback: drop every block for this SSID, then reconfigure so wpa_supplicant
-    // re-reads the cleaned file and cannot restore the duplicates.
-    const next = removeWpaNetwork(configText, ssid);
+    // File-level fallback: drop the selected block (or every block of this SSID for a legacy
+    // request), then reconfigure so wpa_supplicant re-reads the cleaned file.
+    const next =
+      removeIndex >= 0 ? removeWpaNetworkBlock(configText, removeIndex, ssid) : removeWpaNetwork(configText, ssid);
     if (next === configText) {
       throw new AccError('WIFI_NETWORK_NOT_FOUND', `Сети «${ssid}» нет в конфиге`, 404);
     }
     await writeConfig(status.configPath, next);
     const after = await reconfigureAndWait(status.interface);
-    const refreshed = await readState();
-    eventLog.append({
-      level: 'warn',
-      module: 'wifi',
-      operation: 'forget',
-      result: 'ok',
-      message: `Wi-Fi: сеть «${ssid}» удалена из конфига`,
-      details: { ssid, id: networkId ?? null, state: after.state },
-    });
-    sendOk(res, { removed: ssid, id: networkId ?? null, state: after.state, networks: refreshed.status.networks });
+    let refreshed = await readState();
+
+    const expectedBlocks = removeIndex >= 0 ? blockBefore - 1 : 0;
+    const expectedLive = removeIndex >= 0 ? Math.max(0, liveBefore - (targetLiveId != null ? 1 : 0)) : 0;
+    let blocksAfter = refreshed.status.networks.filter((network) => network.ssid === ssid).length;
+    let liveAfter = refreshed.status.networks.filter(
+      (network) => network.ssid === ssid && network.networkId != null,
+    ).length;
+
+    if (liveAfter > expectedLive) {
+      // The daemon can keep a network it was not asked to remove; drop the exact stale ids and save.
+      const staleIds =
+        removeIndex < 0
+          ? refreshed.status.networks
+              .filter((network) => network.ssid === ssid && network.networkId != null)
+              .map((network) => network.networkId as number)
+          : targetLiveId != null &&
+              refreshed.status.networks.some((network) => network.networkId === targetLiveId)
+            ? [targetLiveId]
+            : [];
+      if (staleIds.length) {
+        const script = [
+          ...staleIds.map((id) => `wpa_cli -i ${name} remove_network ${id} 2>&1`),
+          `wpa_cli -i ${name} save_config 2>&1`,
+        ].join('\n');
+        const adapter = await connectionManager.awaitReady(9_000);
+        await adapter.exec(script, { timeoutMs: 15_000, maxBytes: 20_000 });
+        refreshed = await readState();
+        blocksAfter = refreshed.status.networks.filter((network) => network.ssid === ssid).length;
+        liveAfter = refreshed.status.networks.filter(
+          (network) => network.ssid === ssid && network.networkId != null,
+        ).length;
+      }
+    }
+
+    if (blocksAfter !== expectedBlocks || liveAfter > expectedLive) {
+      throw new AccError(
+        'WIFI_FORGET_FAILED',
+        `Сеть «${ssid}» осталась в wpa_supplicant (блоков ${blocksAfter}, живых ${liveAfter}) — повторите удаление после обновления списка.`,
+        502,
+      );
+    }
+
+    replyRemoved(
+      removeIndex >= 0
+        ? `Wi-Fi: сеть «${ssid}» удалена из конфига (блок ${removeIndex + 1})`
+        : `Wi-Fi: сеть «${ssid}» удалена из конфига`,
+      targetLiveId,
+      refreshed.status.state,
+      refreshed.status.networks,
+    );
   }),
 );
 

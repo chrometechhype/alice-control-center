@@ -200,7 +200,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-if="displayEvents.length" class="list scroll-pane">
+      <div v-if="displayEvents.length" class="list scroll-pane event-list">
         <div
           v-for="row in displayEvents"
           :key="row.event.id"
@@ -210,7 +210,7 @@ onMounted(() => {
           @click="toggle(row.event)"
         >
           <span class="event-level" :class="`event-level--${row.event.level}`">
-            <component :is="eventIcon(row.event.level)" :size="13" />
+            <component :is="eventIcon(row.event.level)" :size="12" />
           </span>
           <div class="list-main">
             <div class="list-title">{{ row.event.message }}</div>
@@ -239,8 +239,8 @@ onMounted(() => {
         <template #icon><ScrollText :size="22" /></template>
       </EmptyState>
 
-      <div v-if="hiddenEvents" class="row mt-12" style="justify-content: center">
-        <button class="btn" @click="visibleLimit += PAGE_SIZE * 3">
+      <div v-if="hiddenEvents" class="row event-more">
+        <button class="btn btn--sm" @click="visibleLimit += PAGE_SIZE * 3">
           Показать ещё {{ Math.min(hiddenEvents, PAGE_SIZE * 3) }} из {{ hiddenEvents }}
         </button>
       </div>
@@ -274,5 +274,42 @@ onMounted(() => {
 
 .event-row .list-meta {
   margin-top: 1px;
+}
+
+.event-list {
+  max-height: clamp(260px, calc(100vh - 420px), 560px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.event-list :deep(.event-row) {
+  padding: 6px 14px;
+  gap: 10px;
+}
+
+.event-list :deep(.event-row .list-title) {
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.event-list :deep(.event-row .list-meta) {
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.event-more {
+  justify-content: center;
+  padding: 8px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
+}
+
+@media (max-width: 720px) {
+  .event-list {
+    max-height: 62vh;
+  }
+
+  .event-list :deep(.event-row) {
+    flex-wrap: wrap;
+  }
 }
 </style>

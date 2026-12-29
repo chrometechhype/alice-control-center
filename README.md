@@ -1,9 +1,9 @@
 # Alice Control Center v2
 
-![Alice Control Center](docs/cover.png?v=2.1.0)
+![Alice Control Center](docs/cover.png?v=2.1.1)
 
 Локальная консоль управления рутованной Яндекс Станцией с компьютера или телефона — для маленьких
-станций с Алисой: Лайт, Лайт 2 и семейство Мини. Версия 2.1.0: приложение для Android с
+станций с Алисой: Лайт, Лайт 2 и семейство Мини. Версия 2.1.1: приложение для Android с
 обновлением APK прямо из панели, установщик ffmpeg и OpenSSH без ADB, отключаемые белые списки,
 живой список Wi-Fi без дублей, плотные экраны и расширенная командная палитра.
 Vue 3 + TypeScript на фронтенде, Node.js + Express на backend, связь со станцией — по SSH.
@@ -633,12 +633,12 @@ git push --follow-tags
 npm run build
 npm run package
 node scripts/package-apk.mjs
-gh release create v2.1.0 \
-  release/Alice-Control-Center-2.1.0.zip release/Alice-Control-Center-2.1.0.zip.sha256 \
-  release/Alice-Control-Center-2.1.0-arm64.apk release/Alice-Control-Center-2.1.0-arm64.apk.sha256 \
-  release/Alice-Control-Center-2.1.0-armv7.apk release/Alice-Control-Center-2.1.0-armv7.apk.sha256 \
-  --title "Alice Control Center 2.1.0" \
-  --notes-file docs/release-notes/2.1.0.md
+gh release create v2.1.1 \
+  release/Alice-Control-Center-2.1.1.zip release/Alice-Control-Center-2.1.1.zip.sha256 \
+  release/Alice-Control-Center-2.1.1-arm64.apk release/Alice-Control-Center-2.1.1-arm64.apk.sha256 \
+  release/Alice-Control-Center-2.1.1-armv7.apk release/Alice-Control-Center-2.1.1-armv7.apk.sha256 \
+  --title "Alice Control Center 2.1.1" \
+  --notes-file docs/release-notes/2.1.1.md
 ```
 
 Список изменений — [CHANGELOG.md](CHANGELOG.md).
