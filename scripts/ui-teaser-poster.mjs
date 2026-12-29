@@ -4,6 +4,8 @@ import WebSocket from 'ws';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const release = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const releaseVersion = release.version;
 const BROWSER = 'http://127.0.0.1:9222';
 const BASE = 'http://localhost:5173';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -111,12 +113,12 @@ const backups = [
 ];
 
 const updates = {
-  currentVersion: '0.2.0',
-  latestVersion: '0.2.0',
+  currentVersion: releaseVersion,
+  latestVersion: releaseVersion,
   updateAvailable: false,
   canInstall: false,
   repo: 'chrometechhype/alice-control-center',
-  releaseUrl: 'https://github.com/chrometechhype/alice-control-center/releases/tag/v0.2.0',
+  releaseUrl: `https://github.com/chrometechhype/alice-control-center/releases/tag/v${releaseVersion}`,
   notes: '',
   publishedAt: now - 86_400_000,
   checkedAt: now - 60_000,
@@ -142,6 +144,46 @@ const mockData = {
   '/api/updates': updates,
   '/api/system/metrics': { history: metrics, last: metrics.at(-1), error: null },
   '/api/led/presets': [],
+  '/api/insights': {
+    repo: 'chrometechhype/alice-control-center',
+    totalDownloads: 18420,
+    releases: [
+      { version: releaseVersion, downloads: 512, publishedAt: new Date(now - 86_400_000).toISOString() },
+    ],
+    latest: { version: releaseVersion, downloads: 512, publishedAt: new Date(now - 86_400_000).toISOString() },
+    stars: 128,
+    forks: 14,
+    watchers: 128,
+    checkedAt: now - 60_000,
+  },
+  '/api/insights/admin-bar': {
+    downloadsTotal: 18420,
+    latest: { version: releaseVersion, downloads: 512 },
+    online: 37,
+    viewers: 1,
+    viewersList: [{ nick: 'Кируша', address: '192.168.1.10' }],
+    uptimeSec: 84_600,
+    checkedAt: now - 10_000,
+    windowSec: 900,
+  },
+  '/api/insights/presence': { online: 37, viewers: 1, windowSec: 900 },
+  '/api/wifi/status': {
+    available: true,
+    cliPath: '/usr/sbin/wpa_cli',
+    interface: 'wlan0',
+    configPath: '/bkupgrade/data/wpa_supplicant.conf',
+    state: 'COMPLETED',
+    connected: {
+      ssid: 'Sasha_5G',
+      psk: 'station-secret',
+      keyMgmt: 'WPA2-PSK',
+      bssid: '5e:2b:48:b3:05:34',
+      ip: '192.168.1.42',
+      freq: 5180,
+    },
+    networks: [],
+    raw: '',
+  },
   '/api/settings/ai': {
     provider: 'pollinations',
     baseUrl: 'https://text.pollinations.ai/openai',
@@ -228,6 +270,7 @@ await send('Page.addScriptToEvaluateOnNewDocument', {
     window.WebSocket = FakeSocket;
     try {
       localStorage.setItem('acc-welcome-v2', 'done');
+      localStorage.setItem('acc-nick-v1', 'Кируша');
       localStorage.setItem('acc-theme', 'dark');
       localStorage.setItem('acc-station-look', JSON.stringify({ color: 'green', clock: false }));
     } catch {}
@@ -379,7 +422,7 @@ const poster = `<!doctype html>
   <div class="grain"></div>
 
   <div class="eyebrow">ЛОКАЛЬНАЯ ПАНЕЛЬ · OPEN SOURCE</div>
-  <div class="version">v0.2.0 · MIT</div>
+  <div class="version">v${releaseVersion} · MIT</div>
   <h1>Alice<span>Control Center</span></h1>
   <p class="lead">Управление рутованной Яндекс Станцией с компьютера и телефона. SSH, LED, звуки, сцены, таймеры и обновления — в одном окне.</p>
   <div class="chips">
