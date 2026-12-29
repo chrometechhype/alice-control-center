@@ -100,7 +100,7 @@ onMounted(() => {
       </div>
 
       <template v-else-if="info">
-        <div class="grid grid-3">
+        <div class="compact-stats">
           <div class="card stat">
             <div class="stat-top"><span class="stat-label">Найдено компонентов</span><Package :size="15" class="muted" /></div>
             <div class="stat-value">{{ installedCount }}</div>
@@ -191,18 +191,16 @@ onMounted(() => {
             <article class="card card--soft">
               <div class="card-title"><ShieldCheck :size="15" /> Почему установка отключена</div>
               <p class="field-hint mt-8">{{ info.reason }}</p>
-              <ul class="check-list mt-12">
+              <ul class="check-list mt-8">
                 <li><Check :size="14" /><span>Нет скачивания случайных бинарников.</span></li>
                 <li><Check :size="14" /><span>Нет скрытых установок «в один клик».</span></li>
                 <li><Check :size="14" /><span>Нет передачи root-доступа сторонним сервисам.</span></li>
               </ul>
-            </article>
-
-            <article class="card">
+              <div class="plugins-rule" />
               <div class="card-title"><Info :size="15" /> Если нужно установить</div>
               <p class="field-hint mt-8">
-                Устанавливайте пакеты вручную по SSH, понимая источник и хеш. ACC не будет выполнять
-                это за вас и не станет обходить ограничения прошивки.
+                Устанавливайте пакеты вручную по SSH, понимая источник и хеш. ACC не выполняет это за
+                вас и не обходит ограничения прошивки.
               </p>
               <div class="alert alert--warn mt-12">
                 <AlertTriangle :size="15" />
@@ -215,3 +213,11 @@ onMounted(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.plugins-rule {
+  height: 1px;
+  margin: 12px 0;
+  background: var(--line);
+}
+</style>

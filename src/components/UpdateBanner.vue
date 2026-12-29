@@ -24,6 +24,7 @@ const visible = computed(
 );
 
 const latest = computed(() => updateStore.info?.latestVersion ?? '');
+const isApk = computed(() => updateStore.info?.installKind === 'apk');
 const summary = computed(() => {
   const [first, second] = updateStore.info?.highlights ?? [];
   if (!first) return 'Описание релиза — в диалоге установки.';
@@ -58,12 +59,12 @@ onMounted(() => {
   <div v-else-if="visible" class="update-banner">
     <span class="update-banner__icon"><ArrowUpCircle :size="19" /></span>
     <div class="update-banner__text">
-      <strong>{{ latest }} — доступно обновление</strong>
+      <strong>{{ latest }} — доступно обновление{{ isApk ? ' (APK)' : '' }}</strong>
       <span>{{ summary }}</span>
     </div>
     <button type="button" class="btn btn--primary btn--sm" :disabled="updateStore.installing || !updateStore.info?.canInstall" @click="confirmOpen = true">
       <Sparkles :size="14" />
-      Установить · {{ sizeLabel }}
+      {{ isApk ? 'Обновить APK' : 'Установить' }} · {{ sizeLabel }}
     </button>
     <button type="button" class="btn btn--ghost btn--icon btn--sm" title="Скрыть до следующего релиза" @click="closeForNow">
       <X :size="14" />
@@ -76,9 +77,11 @@ onMounted(() => {
 
   <ConfirmDialog
     :open="confirmOpen"
-    :title="`Установить ${latest}?`"
-    message="Панель перезапустится. Настройки, история и бэкапы в data/ останутся на месте, а архив мы проверим по SHA-256 перед установкой."
-    confirm-label="Скачать и установить"
+    :title="isApk ? `Обновить приложение до ${latest}?` : `Установить ${latest}?`"
+    :message="isApk
+      ? 'Панель скачает APK релиза, проверит его по SHA-256 и откроет системный установщик Android. Пароль, настройки и данные в panel-data/ сохранятся.'
+      : 'Панель перезапустится. Настройки, история и бэкапы в data/ останутся на месте, а архив мы проверим по SHA-256 перед установкой.'"
+    :confirm-label="isApk ? 'Скачать APK и установить' : 'Скачать и установить'"
     :danger="false"
     :busy="updateStore.installing"
     @cancel="confirmOpen = false"

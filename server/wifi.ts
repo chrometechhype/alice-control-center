@@ -97,18 +97,59 @@ function blockValue(raw: string, key: string): string | null {
   return match ? readValue(match[1]) : null;
 }
 
+export interface WpaLiveNetwork {
+  id: number;
+  ssid: string;
+  bssid: string | null;
+  flags: string;
+}
+
+/** `wpa_cli list_networks`: `network id / ssid / bssid / flags`, tab separated. */
+export function parseWpaLiveNetworks(text: string): WpaLiveNetwork[] {
+  const out: WpaLiveNetwork[] = [];
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.trimEnd();
+    if (!line.trim()) continue;
+    const parts = line.split('\t');
+    if (parts.length < 2) continue;
+    const id = Number(parts[0].trim());
+    if (!Number.isInteger(id) || id < 0) continue;
+    const ssid = parts[1] ?? '';
+    const bssidRaw = (parts[2] ?? '').trim();
+    const flags = parts[3] ?? '';
+    out.push({
+      id,
+      ssid,
+      bssid: bssidRaw && bssidRaw !== 'any' ? bssidRaw : null,
+      flags,
+    });
+  }
+  return out;
+}
+
 /** Everything the panel shows about a saved network; `psk` is the real password, never masked here. */
-export function parseWpaNetworks(text: string): WifiConfigNetwork[] {
-  return parseWpaConfig(text).blocks.map((block, index) => ({
-    /** Stable per file: the panel uses it as a list key. */
-    id: `${index}-${block.ssid ?? 'hidden'}`,
-    ssid: block.ssid ?? '',
-    psk: blockValue(block.raw, 'psk') ?? blockValue(block.raw, 'wep_key0'),
-    keyMgmt: blockValue(block.raw, 'key_mgmt'),
-    priority: Number(blockValue(block.raw, 'priority')) || null,
-    hidden: blockValue(block.raw, 'scan_ssid') === '1',
-    disabled: blockValue(block.raw, 'disabled') === '1',
-  }));
+export function parseWpaNetworks(text: string, live: WpaLiveNetwork[] = []): WifiConfigNetwork[] {
+  const used = new Set<number>();
+  return parseWpaConfig(text).blocks.map((block, index) => {
+    const ssid = block.ssid ?? '';
+    // Match each config block to an unused live entry with the same SSID; duplicate blocks with the
+    // same SSID stay distinguishable through their wpa_supplicant network id and BSSID.
+    const matched = live.find((entry) => entry.ssid === ssid && !used.has(entry.id)) ?? null;
+    if (matched) used.add(matched.id);
+    return {
+      /** Stable per file: the panel uses it as a list key. */
+      id: `${index}-${block.ssid ?? 'hidden'}`,
+      networkId: matched?.id ?? null,
+      ssid,
+      bssid: matched?.bssid ?? null,
+      current: matched ? /\bCURRENT\b/i.test(matched.flags) : false,
+      psk: blockValue(block.raw, 'psk') ?? blockValue(block.raw, 'wep_key0'),
+      keyMgmt: blockValue(block.raw, 'key_mgmt'),
+      priority: Number(blockValue(block.raw, 'priority')) || null,
+      hidden: blockValue(block.raw, 'scan_ssid') === '1',
+      disabled: blockValue(block.raw, 'disabled') === '1',
+    };
+  });
 }
 
 /** Masked copy for logs and the debug bundle: the password never leaves the panel in plain text. */
@@ -204,25 +245,29 @@ function normaliseHeader(header: string): string {
   return header.endsWith('\n') ? header : `${header}\n`;
 }
 
-/** Adds or replaces the block for `ssid`, leaving every other network untouched. */
+/** Adds or replaces the block for `ssid` and drops duplicate blocks for the same SSID. */
 export function upsertWpaNetwork(text: string, input: WifiConnectInput): string {
   const parsed = parseWpaConfig(text);
   const header = normaliseHeader(parsed.header);
   const block = buildBlock(input);
-  const target = parsed.blocks.findIndex((item) => item.ssid === input.ssid);
-  if (target < 0) {
+  const matches = parsed.blocks.filter((item) => item.ssid === input.ssid);
+  if (!matches.length) {
     const tail = parsed.blocks.map((item) => item.raw).join('\n\n');
     return `${header}${tail ? `${tail}\n\n` : ''}${block}\n`;
   }
-  const pieces: string[] = [];
-  let cursor = 0;
-  parsed.blocks.forEach((item, index) => {
-    pieces.push(text.slice(cursor, item.start));
-    pieces.push(index === target ? block : item.raw);
-    cursor = item.end;
-  });
-  pieces.push(text.slice(cursor));
-  return pieces.join('');
+  const kept: string[] = [];
+  let replaced = false;
+  for (const item of parsed.blocks) {
+    if (item.ssid === input.ssid) {
+      if (!replaced) {
+        kept.push(block);
+        replaced = true;
+      }
+      continue;
+    }
+    kept.push(item.raw);
+  }
+  return `${header}${kept.join('\n\n')}\n`;
 }
 
 export function removeWpaNetwork(text: string, ssid: string): string {
@@ -351,8 +396,9 @@ export function parseWifiRead(output: string): WifiReadResult {
   const cliPath = (section(output, 'CLI').split('\n')[0] || '').trim();
   const statusRaw = section(output, 'STATUS');
   const status = parseWpaStatus(statusRaw);
+  const liveNetworks = parseWpaLiveNetworks(section(output, 'NETWORKS'));
   const fileText = section(output, 'FILE');
-  const networks = parseWpaNetworks(fileText);
+  const networks = parseWpaNetworks(fileText, liveNetworks);
   const ssid = status.ssid ?? '';
   const connectedNetwork = networks.find((network) => network.ssid === ssid) ?? null;
   const state = status.wpa_state ?? '';

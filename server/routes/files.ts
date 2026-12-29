@@ -3,6 +3,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import type { FileEntry, FileRoot } from '../../shared/types.ts';
+import { getSettings } from '../config.ts';
 import { ACTION_READY_WAIT_MS, connectionManager } from '../connection.ts';
 import { AccError } from '../errors.ts';
 import { eventLog } from '../events.ts';
@@ -70,7 +71,8 @@ filesRouter.get(
 filesRouter.get(
   '/list',
   asyncRoute(async (req, res) => {
-    const remotePath = assertReadablePath(req.query.path);
+    const allowlistEnabled = getSettings().allowlistEnabled;
+    const remotePath = assertReadablePath(req.query.path, allowlistEnabled);
     const entries = await connectionManager.stationRead((adapter) => adapter.listDir(remotePath));
     const mapped: FileEntry[] = entries
       .filter((entry) => entry.name !== '.' && entry.name !== '..')
@@ -89,7 +91,9 @@ filesRouter.get(
           size: entry.size,
           mtimeMs: entry.mtimeMs,
           mode: entry.mode,
-          writable: FILE_ROOTS.some((root) => root.writable && isWithin(root.path, full)),
+          writable: allowlistEnabled
+            ? FILE_ROOTS.some((root) => root.writable && isWithin(root.path, full))
+            : true,
         } satisfies FileEntry;
       })
       .sort((a, b) => {
@@ -99,14 +103,18 @@ filesRouter.get(
       });
     const parentCandidate = path.posix.dirname(remotePath);
     // A root's parent (/data, /system/...) is outside the allowed catalog: no parent, no dead link.
-    const parent =
-      parentCandidate !== remotePath &&
-      FILE_ROOTS.some((root) => isWithin(root.path, parentCandidate))
+    const parent = !allowlistEnabled
+      ? parentCandidate !== remotePath
+        ? parentCandidate
+        : null
+      : parentCandidate !== remotePath &&
+          FILE_ROOTS.some((root) => isWithin(root.path, parentCandidate))
         ? parentCandidate
         : null;
     sendOk(res, {
       path: remotePath,
       parent,
+      allowlistEnabled,
       entries: mapped,
     });
   }),
@@ -115,7 +123,7 @@ filesRouter.get(
 filesRouter.get(
   '/read',
   asyncRoute(async (req, res) => {
-    const remotePath = assertReadablePath(req.query.path);
+    const remotePath = assertReadablePath(req.query.path, getSettings().allowlistEnabled);
     const { info, data } = await connectionManager.stationRead(async (adapter) => {
       const info = await adapter.stat(remotePath);
       if (!info.isFile) throw new AccError('NOT_A_FILE', 'Это не файл', 400);
@@ -139,7 +147,7 @@ filesRouter.get(
 filesRouter.get(
   '/download',
   asyncRoute(async (req, res) => {
-    const remotePath = assertReadablePath(req.query.path);
+    const remotePath = assertReadablePath(req.query.path, getSettings().allowlistEnabled);
     const adapter = await connectionManager.awaitReady(ACTION_READY_WAIT_MS, { verifyShell: true });
     const info = await adapter.stat(remotePath);
     if (!info.isFile) throw new AccError('NOT_A_FILE', 'Скачивание доступно только для файлов', 400);
@@ -164,13 +172,14 @@ filesRouter.post(
     const parsed = z.object({ path: z.string().min(1) }).safeParse(req.body);
     if (!parsed.success) throw new AccError('BAD_REQUEST', 'Не указан каталог назначения', 400);
     if (!req.file?.buffer.length) throw new AccError('FILE_REQUIRED', 'Файл не передан', 400);
-    const directory = assertWritablePath(parsed.data.path);
+    const allowlistEnabled = getSettings().allowlistEnabled;
+    const directory = assertWritablePath(parsed.data.path, allowlistEnabled);
     const name = path.posix.basename(req.file.originalname.replace(/\\/g, '/'));
     if (!name || name === '.' || name === '..') {
       throw new AccError('BAD_NAME', 'Некорректное имя файла', 400);
     }
-    const target = assertWritablePath(path.posix.join(directory, name));
-    assertSafeUpload(name, req.file.buffer);
+    const target = assertWritablePath(path.posix.join(directory, name), allowlistEnabled);
+    if (allowlistEnabled) assertSafeUpload(name, req.file.buffer);
     const adapter = await connectionManager.awaitReady(ACTION_READY_WAIT_MS, { verifyShell: true });
     const info = await adapter.stat(directory);
     if (!info.isDirectory) throw new AccError('NOT_A_DIRECTORY', 'Цель не является каталогом', 400);
@@ -192,7 +201,7 @@ filesRouter.post(
   asyncRoute(async (req, res) => {
     const parsed = z.object({ path: z.string().min(1) }).safeParse(req.body);
     if (!parsed.success) throw new AccError('BAD_REQUEST', 'Не указан путь', 400);
-    const target = assertWritablePath(parsed.data.path);
+    const target = assertWritablePath(parsed.data.path, getSettings().allowlistEnabled);
     const adapter = await connectionManager.awaitReady(ACTION_READY_WAIT_MS, { verifyShell: true });
     const result = await adapter.exec(`mkdir -p ${shQuote(target)}`, { timeoutMs: 8000 });
     if (result.code !== 0) {
@@ -209,8 +218,9 @@ filesRouter.post(
       .object({ from: z.string().min(1), to: z.string().min(1) })
       .safeParse(req.body);
     if (!parsed.success) throw new AccError('BAD_REQUEST', 'Нужны исходный и новый путь', 400);
-    const from = assertWritablePath(parsed.data.from);
-    const to = assertWritablePath(parsed.data.to);
+    const allowlistEnabled = getSettings().allowlistEnabled;
+    const from = assertWritablePath(parsed.data.from, allowlistEnabled);
+    const to = assertWritablePath(parsed.data.to, allowlistEnabled);
     if (isWithin(from, to) || isWithin(to, from)) {
       throw new AccError('BAD_RENAME', 'Нельзя переместить каталог внутрь самого себя', 400);
     }
@@ -240,10 +250,13 @@ filesRouter.post(
     if (!parsed.success) {
       throw new AccError('CONFIRMATION_REQUIRED', 'Удаление требует подтверждения', 400);
     }
-    const target = assertWritablePath(parsed.data.path);
-    const root = FILE_ROOTS.find((item) => item.writable && isWithin(item.path, target));
-    if (!root || target === root.path) {
-      throw new AccError('BAD_PATH', 'Нельзя удалить корень разрешённого каталога', 400);
+    const allowlistEnabled = getSettings().allowlistEnabled;
+    const target = assertWritablePath(parsed.data.path, allowlistEnabled);
+    if (allowlistEnabled) {
+      const root = FILE_ROOTS.find((item) => item.writable && isWithin(item.path, target));
+      if (!root || target === root.path) {
+        throw new AccError('BAD_PATH', 'Нельзя удалить корень разрешённого каталога', 400);
+      }
     }
     const adapter = await connectionManager.awaitReady(ACTION_READY_WAIT_MS, { verifyShell: true });
     await removeDeviceFile(adapter, target);

@@ -53,8 +53,11 @@ export function isWithin(root: string, target: string): boolean {
   return target === root || target.startsWith(`${root}/`);
 }
 
-export function assertReadablePath(input: unknown): string {
+export function assertReadablePath(input: unknown, allowlistEnabled = true): string {
+  // With the allowlist off the station's filesystem root is a valid directory to browse.
+  if (!allowlistEnabled && typeof input === 'string' && input.trim() === '/') return '/';
   const remotePath = normalizeRemotePath(input);
+  if (!allowlistEnabled) return remotePath;
   const allowed = FILE_ROOTS.some((root) => isWithin(root.path, remotePath));
   if (!allowed) {
     throw new AccError('PATH_NOT_ALLOWED', 'Каталог не входит в список разрешённых', 403);
@@ -62,8 +65,9 @@ export function assertReadablePath(input: unknown): string {
   return remotePath;
 }
 
-export function assertWritablePath(input: unknown): string {
+export function assertWritablePath(input: unknown, allowlistEnabled = true): string {
   const remotePath = normalizeRemotePath(input);
+  if (!allowlistEnabled) return remotePath;
   const allowed = WRITABLE_ROOTS.some((root) => isWithin(root, remotePath));
   if (!allowed) {
     throw new AccError(

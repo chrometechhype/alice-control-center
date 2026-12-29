@@ -158,7 +158,7 @@ onMounted(() => {
       </div>
     </div>
 
-    <div class="grid grid-3">
+    <div class="compact-stats">
       <div class="card stat">
         <div class="stat-top"><span class="stat-label">Всего событий</span><ScrollText :size="15" class="muted" /></div>
         <div class="stat-value">{{ store.eventTotal }}</div>
@@ -200,7 +200,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-if="displayEvents.length" class="list">
+      <div v-if="displayEvents.length" class="list scroll-pane">
         <div
           v-for="row in displayEvents"
           :key="row.event.id"
@@ -222,7 +222,7 @@ onMounted(() => {
               JSON.stringify(row.event.details, null, 2)
             }}</pre>
           </div>
-          <div class="row" style="gap: 6px; flex: none">
+          <div class="row event-row__aside">
             <span v-if="row.count > 1" class="pill pill--muted" :title="`Повторов: ${row.count}`">×{{ row.count }}</span>
             <span class="pill" :class="row.event.level === 'error' ? 'pill--error' : row.event.level === 'warn' ? 'pill--warn' : row.event.level === 'success' ? 'pill--ok' : 'pill--muted'">
               {{ row.event.level }}
@@ -246,13 +246,10 @@ onMounted(() => {
       </div>
     </article>
 
-    <div class="alert alert--info">
-      <Info :size="15" />
-      <div>
-        Журнал хранится в <span class="code-inline">data/events.jsonl</span>, ограничен 2000 записями и очищается только
-        по явному подтверждению. Пароли и токены автоматически заменяются на «[скрыто]».
-      </div>
-    </div>
+    <p class="footnote">
+      Журнал хранится в <span class="code-inline">data/events.jsonl</span>, ограничен 2000 записями и очищается только
+      по явному подтверждению. Пароли и токены автоматически заменяются на «[скрыто]».
+    </p>
 
     <ConfirmDialog
       :open="clearDialog"
@@ -267,3 +264,15 @@ onMounted(() => {
     </ConfirmDialog>
   </div>
 </template>
+
+<style scoped>
+.event-row__aside {
+  gap: 6px;
+  flex: none;
+  align-self: center;
+}
+
+.event-row .list-meta {
+  margin-top: 1px;
+}
+</style>

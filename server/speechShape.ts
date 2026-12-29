@@ -42,7 +42,6 @@ const PRONUNCIATION: Array<[RegExp, string]> = [
   [/\bWi-?Fi\b/gi, 'вай-фай'],
   [/\bSSH\b/g, 'эс-эс-эйч'],
   [/\bSSL\b/g, 'эс-эс-эль'],
-  [/\bADB\b/g, 'эй-ди-би'],
   [/\bCPU\b/gi, 'процессор'],
   [/\bRAM\b/gi, 'память'],
   [/\bUSB\b/gi, 'ю-эс-би'],

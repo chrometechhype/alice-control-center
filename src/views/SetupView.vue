@@ -26,15 +26,9 @@ import { formatBytes, formatRssi, formatUptime } from '@/lib/format';
 
 interface ToolRow extends ToolCheck {}
 
-interface AdbRow {
-  serial: string;
-  state: string;
-  model: string | null;
-}
-
 interface ToolJobRow {
   name: string;
-  state: 'downloading' | 'unpacking' | 'done' | 'error';
+  state: 'downloading' | 'unpacking' | 'installing' | 'done' | 'error';
   received: number;
   total: number | null;
   message?: string;
@@ -42,8 +36,6 @@ interface ToolJobRow {
 
 interface ToolsResult {
   tools: ToolRow[];
-  adbDevices: AdbRow[];
-  adbError?: string;
   jobs?: ToolJobRow[];
 }
 
@@ -74,6 +66,7 @@ const tools = ref<ToolsResult | null>(null);
 const toolsLoading = ref(false);
 const toolsError = ref('');
 const installing = ref('');
+const installingAll = ref(false);
 const probe = ref<ProbePayload | null>(null);
 const probeVisual = computed(() => detectDeviceVisual(probe.value?.info));
 const busy = ref(false);
@@ -99,7 +92,7 @@ const steps = [
   { id: 4, label: 'Итог' },
 ];
 
-// On the phone there is no computer to prepare: adb and ffmpeg belong to the machine the panel used
+// On the phone there is no computer to prepare: ffmpeg and ssh belong to the machine the panel used
 // to run on, and here the panel is the app itself. The step is dropped, and the numbering follows.
 const phone = computed(() => store.settings?.phone === true);
 const visibleSteps = computed(() => (phone.value ? steps.filter((item) => item.id !== 1) : steps));
@@ -184,7 +177,10 @@ async function loadTools(): Promise<void> {
   }
 }
 
-const TOOL_KEY: Record<string, string> = { ADB: 'adb', ffmpeg: 'ffmpeg', OpenSSH: 'ssh' };
+const TOOL_KEY: Record<string, string> = { ffmpeg: 'ffmpeg', OpenSSH: 'ssh' };
+const missingInstallable = computed(() =>
+  (tools.value?.tools ?? []).filter((tool) => !tool.available && tool.canInstall && TOOL_KEY[tool.name]),
+);
 
 function jobFor(name: string): ToolJobRow | undefined {
   const key = TOOL_KEY[name];
@@ -192,6 +188,7 @@ function jobFor(name: string): ToolJobRow | undefined {
 }
 
 function jobProgress(job: ToolJobRow): string {
+  if (job.state === 'installing') return 'Устанавливаем пакет…';
   if (job.state === 'unpacking') return 'Распаковываем…';
   if (!job.total) return `Скачиваем ${formatBytes(job.received)}`;
   const pct = Math.min(99, Math.round((job.received / job.total) * 100));
@@ -227,6 +224,20 @@ async function installTool(tool: ToolRow): Promise<void> {
     toolsError.value = errorMessage(caught);
   } finally {
     installing.value = '';
+  }
+}
+
+async function installAll(): Promise<void> {
+  if (installingAll.value) return;
+  installingAll.value = true;
+  try {
+    for (const tool of [...missingInstallable.value]) {
+      if (!alive) break;
+      await installTool(tool);
+      if (toolsError.value) break;
+    }
+  } finally {
+    installingAll.value = false;
   }
 }
 
@@ -332,7 +343,7 @@ watch(step, (value) => {
           <h1 style="font-size: 24px; font-weight: 740; letter-spacing: -0.025em">Мастер подключения</h1>
           <p class="muted" style="font-size: 12.5px; margin-top: 5px">
             <template v-if="phone">SSH-доступ и реальные возможности прошивки.</template>
-            <template v-else>Проверка инструментов, SSH-доступ и реальные возможности прошивки. Ничего не устанавливается автоматически.</template>
+            <template v-else>Проверка инструментов, SSH-доступ и реальные возможности прошивки. ffmpeg и OpenSSH ставятся по кнопке.</template>
           </p>
         </div>
         <span class="pill" :class="isConnected ? 'pill--ok' : 'pill--warn'">
@@ -366,13 +377,25 @@ watch(step, (value) => {
           <article v-if="step === 1" class="card">
             <div class="card-head">
               <div>
-                <div class="card-title"><Wrench :size="15" /> Шаг 1. Инструменты на компьютере</div>
-                <div class="card-sub">ADB не обязателен: рабочее подключение выполняется по SSH.</div>
+                <div class="card-title"><Wrench :size="15" /> Шаг 1. Инструменты на этом компьютере</div>
+                <div class="card-sub">ffmpeg нужен для конвертации звуков, OpenSSH — как запасной SSH-клиент. Установка работает на Windows, Linux и macOS.</div>
               </div>
-              <button class="btn btn--sm" :disabled="toolsLoading" @click="loadTools">
-                <RefreshCw :size="14" :class="{ spin: toolsLoading }" />
-                Проверить
-              </button>
+              <div class="row" style="gap: 6px">
+                <button
+                  v-if="missingInstallable.length"
+                  class="btn btn--primary btn--sm"
+                  :disabled="toolsLoading || Boolean(installing) || installingAll"
+                  @click="installAll"
+                >
+                  <LoaderCircle v-if="installingAll" :size="14" class="spin" />
+                  <Download v-else :size="14" />
+                  {{ installingAll ? 'Устанавливаем…' : 'Установить всё' }}
+                </button>
+                <button class="btn btn--sm" :disabled="toolsLoading" @click="loadTools">
+                  <RefreshCw :size="14" :class="{ spin: toolsLoading }" />
+                  Проверить
+                </button>
+              </div>
             </div>
             <div v-if="toolsError" class="alert alert--error">
               <AlertTriangle :size="15" />
@@ -395,7 +418,7 @@ watch(step, (value) => {
                 <button
                   v-if="!tool.available && tool.canInstall"
                   class="btn btn--sm"
-                  :disabled="Boolean(installing)"
+                  :disabled="Boolean(installing) || installingAll"
                   @click="installTool(tool)"
                 >
                   <LoaderCircle v-if="installing === TOOL_KEY[tool.name]" :size="14" class="spin" />
@@ -404,24 +427,13 @@ watch(step, (value) => {
                     installing === TOOL_KEY[tool.name]
                       ? jobFor(tool.name)
                         ? jobProgress(jobFor(tool.name)!)
-                        : 'Скачиваем…'
-                      : 'Скачать'
+                        : 'Устанавливаем…'
+                      : 'Установить'
                   }}
                 </button>
                 <span v-else class="pill" :class="tool.available ? 'pill--ok' : 'pill--warn'">
                   {{ tool.available ? 'Готово' : 'Нет' }}
                 </span>
-              </div>
-              <div v-if="tools.adbDevices.length" class="alert alert--info">
-                <Info :size="15" />
-                <div>
-                  ADB видит устройств: {{ tools.adbDevices.length }}
-                  <span class="mono">({{ tools.adbDevices.map((device) => device.serial).join(', ') }})</span>
-                </div>
-              </div>
-              <div v-else-if="tools.adbError" class="alert alert--warn">
-                <AlertTriangle :size="15" />
-                <div>{{ tools.adbError }}</div>
               </div>
             </div>
           </article>
@@ -621,7 +633,7 @@ watch(step, (value) => {
               <div class="alert alert--info">
                 <Info :size="15" />
                 <div>
-                  ACC не публикует SSH/ADB в интернет, не перезапускает станцию автоматически и не устанавливает бинарники без проверенного источника.
+                  ACC не публикует SSH в интернет, не перезапускает станцию автоматически и ставит только ffmpeg и OpenSSH из проверенных источников.
                 </div>
               </div>
               <div v-if="probe?.warnings.length" class="stack" style="gap: 8px">

@@ -90,6 +90,42 @@ async function healthVersion(): Promise<string | null> {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+interface AndroidBridge {
+  installApk?: (path: string) => string;
+  canInstallApk?: () => boolean;
+  openInstallSettings?: () => void;
+}
+
+function androidBridge(): AndroidBridge | null {
+  const candidate = (globalThis as unknown as { AccAndroid?: AndroidBridge }).AccAndroid;
+  return candidate ?? null;
+}
+
+/** The APK path was produced by the backend from its own app-files directory; the bridge only
+ * resolves it through FileProvider and opens Android's package installer. */
+function handToAndroidInstaller(path: string): { ok: boolean; permission?: boolean; message?: string } {
+  const bridge = androidBridge();
+  if (!bridge?.installApk) {
+    return { ok: false, message: 'Системный установщик недоступен: откройте панель в приложении ACC.' };
+  }
+  try {
+    const result = String(bridge.installApk(path) ?? '');
+    if (result === 'ok') return { ok: true };
+    if (result === 'permission') {
+      bridge.openInstallSettings?.();
+      return {
+        ok: false,
+        permission: true,
+        message:
+          'Android не разрешает установку из этого приложения. Включите «Установка неизвестных приложений» для ACC и повторите.',
+      };
+    }
+    return { ok: false, message: result || 'Не удалось открыть установщик APK.' };
+  } catch (caught) {
+    return { ok: false, message: errorMessage(caught) };
+  }
+}
+
 export async function installUpdate(): Promise<void> {
   const target = updateStore.info?.latestVersion;
   if (!target || updateStore.installing) return;
@@ -97,10 +133,25 @@ export async function installUpdate(): Promise<void> {
   updateStore.error = '';
   updateStore.progress = 'Скачиваем архив и проверяем SHA-256…';
   try {
-    const result = await api.post<UpdateInstallResult>('/updates/install', { confirm: 'ОБНОВИТЬ' }, 150_000);
+    const result = await api.post<UpdateInstallResult>('/updates/install', { confirm: 'ОБНОВИТЬ' }, 360_000);
     updateStore.info = updateStore.info
       ? { ...updateStore.info, latestVersion: result.version }
       : updateStore.info;
+    if (result.status === 'ready') {
+      updateStore.installing = false;
+      updateStore.progress = result.message;
+      if (!result.path) throw new Error('Backend не сообщил путь к APK.');
+      const opened = handToAndroidInstaller(result.path);
+      if (!opened.ok) {
+        updateStore.error = opened.message ?? 'Не удалось открыть установщик APK.';
+        updateStore.progress = '';
+        return;
+      }
+      updateStore.restarting = true;
+      updateStore.progress =
+        'APK проверен и передан Android. Подтвердите установку в системном окне — приложение перезапустится само.';
+      return;
+    }
     updateStore.installing = false;
     updateStore.restarting = true;
     updateStore.progress = 'Панель перезапускается. Это может занять до минуты…';

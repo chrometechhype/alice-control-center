@@ -42,3 +42,7 @@ coverage/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# phone shell
+mobile/node_modules/
+mobile/www/

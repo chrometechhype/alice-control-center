@@ -39,6 +39,7 @@ const patchSchema = z
     pollIntervalMs: z.number().int().min(2000).max(60_000).optional(),
     lanAccess: z.boolean().optional(),
     autoConnect: z.boolean().optional(),
+    allowlistEnabled: z.boolean().optional(),
   })
   .strict();
 
@@ -51,6 +52,17 @@ settingsRouter.patch(
     updateSettings(patch);
     if (patch.pollIntervalMs && connectionManager.getStatus().state === 'connected') {
       connectionManager.setPollIntervalMs(patch.pollIntervalMs);
+    }
+    if (patch.allowlistEnabled !== undefined && patch.allowlistEnabled !== before.allowlistEnabled) {
+      eventLog.append({
+        level: 'warn',
+        module: 'settings',
+        operation: 'allowlist',
+        result: 'ok',
+        message: patch.allowlistEnabled
+          ? 'Белые списки терминала и файлов включены'
+          : 'Белые списки терминала и файлов отключены: разрешены произвольные команды и пути',
+      });
     }
     const lanChanged = patch.lanAccess !== undefined && patch.lanAccess !== before.lanAccess;
     if (lanChanged) {

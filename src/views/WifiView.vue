@@ -150,9 +150,13 @@ async function forget(): Promise<void> {
   if (!network) return;
   forgetting.value = true;
   try {
-    await api.post('/wifi/forget', { ssid: network.ssid, confirm: true }, 45_000);
+    await api.post(
+      '/wifi/forget',
+      { ssid: network.ssid, id: network.networkId ?? undefined, confirm: true },
+      45_000,
+    );
     forgetTarget.value = null;
-    pushToast('info', `Сеть «${network.ssid}» удалена из wpa_supplicant.conf`);
+    pushToast('info', `Сеть «${network.ssid}» удалена`);
     await load();
   } catch (caught) {
     pushToast('error', errorMessage(caught));
@@ -358,7 +362,9 @@ onMounted(() => {
             <div class="list-main">
               <div class="list-title truncate">{{ network.ssid || '(без имени)' }}</div>
               <div class="list-meta">
-                <span v-if="network.ssid === connected?.ssid" class="pill pill--ok">текущая</span>
+                <span v-if="network.current || network.ssid === connected?.ssid" class="pill pill--ok">текущая</span>
+                <span v-if="network.networkId != null" class="pill pill--muted mono">id {{ network.networkId }}</span>
+                <span v-if="network.bssid" class="pill pill--muted mono" title="Закреплённый BSSID">{{ network.bssid }}</span>
                 <span class="mono">{{ network.psk ? 'psk задан' : 'без пароля' }}</span>
                 <span v-if="network.keyMgmt" class="pill pill--muted">{{ network.keyMgmt }}</span>
                 <span v-if="network.hidden" class="pill pill--muted">скрытая</span>
@@ -449,7 +455,7 @@ onMounted(() => {
       :open="Boolean(forgetTarget)"
       title="Удалить сеть?"
       :message="forgetTarget
-        ? `Сеть «${forgetTarget.ssid}» будет удалена из wpa_supplicant.conf. ${forgetTarget.ssid === connected?.ssid ? 'Это текущая сеть — станция потеряет связь с роутером до подключения к другой.' : ''}`
+        ? `Сеть «${forgetTarget.ssid}»${forgetTarget.networkId != null ? ` (id ${forgetTarget.networkId}${forgetTarget.bssid ? `, ${forgetTarget.bssid}` : ''})` : ''} будет удалена из wpa_supplicant. ${forgetTarget.ssid === connected?.ssid ? 'Это текущая сеть — станция потеряет связь с роутером до подключения к другой.' : ''}`
         : ''"
       confirm-label="Удалить"
       :busy="forgetting"

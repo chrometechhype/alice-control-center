@@ -20,6 +20,20 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0 platform-tools'
 
       - name: Install dependencies
         run: npm ci
@@ -33,8 +47,58 @@ jobs:
       - name: Package release
         run: npm run package
 
-      - name: Verify checksum
-        run: cd release && sha256sum -c ./*.zip.sha256
+      - name: Install mobile dependencies
+        run: npm ci --prefix mobile
+
+      - name: Build phone panel
+        run: node mobile/build.mjs
+
+      - name: Sync Capacitor Android project
+        run: |
+          cd mobile
+          npx cap sync android
+
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/signing"
+          KEYSTORE="$RUNNER_TEMP/signing/release.keystore"
+          ALIAS="${KEY_ALIAS:-acc-release}"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+            if [ -z "$KEYSTORE_PASSWORD" ]; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 задан, но ANDROID_KEYSTORE_PASSWORD пуст."
+              exit 1
+            fi
+            STORE_PASS="$KEYSTORE_PASSWORD"
+            KEY_PASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          else
+            STORE_PASS="${KEYSTORE_PASSWORD:-$(openssl rand -hex 16)}"
+            KEY_PASS="${KEY_PASSWORD:-$STORE_PASS}"
+            keytool -genkeypair -keystore "$KEYSTORE" -storepass "$STORE_PASS" -keypass "$KEY_PASS" \
+              -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Alice Control Center, O=chrometechhype, C=RU"
+            echo "::warning::Секрет ANDROID_KEYSTORE_BASE64 не задан: APK подписан временным ключом, обновление поверх другой сборки потребует переустановки."
+          fi
+          echo "ACC_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
+          echo "ACC_KEYSTORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
+          echo "ACC_KEY_ALIAS=$ALIAS" >> "$GITHUB_ENV"
+          echo "ACC_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+
+      - name: Build signed APK
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Package APK
+        run: node scripts/package-apk.mjs
+
+      - name: Verify checksums
+        run: cd release && sha256sum -c ./*.zip.sha256 ./*.apk.sha256
 
       - name: Publish GitHub Release
         env:
@@ -45,16 +109,16 @@ jobs:
           if [ ! -f "$NOTES" ]; then
             # Dumping the whole CHANGELOG into a release page used to pass silently, and people
             # kept finding "не наш стиль" only after the release was public.
-            echo "::error::Нет описания релиза: ${NOTES}. Создайте файл в стиле docs/release-notes/2.0.0.md и перенакатите тег."
+            echo "::error::Нет описания релиза: ${NOTES}. Создайте файл в стиле docs/release-notes/2.1.0.md и перенакатите тег."
             exit 1
           fi
           # Any tag, including an alpha one, is published as the latest release: the
           # version suffix carries the maturity, not a GitHub prerelease flag.
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release/*.zip release/*.zip.sha256 --clobber
+            gh release upload "$TAG" release/*.zip release/*.zip.sha256 release/*.apk release/*.apk.sha256 --clobber
             gh release edit "$TAG" --notes-file "$NOTES"
           else
-            gh release create "$TAG" release/*.zip release/*.zip.sha256 \
+            gh release create "$TAG" release/*.zip release/*.zip.sha256 release/*.apk release/*.apk.sha256 \
               --title "Alice Control Center ${TAG#v}" \
               --notes-file "$NOTES" \
               --verify-tag

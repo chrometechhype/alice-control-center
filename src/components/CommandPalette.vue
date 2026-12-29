@@ -5,6 +5,8 @@ import {
   AlarmClock,
   Archive,
   AudioLines,
+  Bell,
+  BellRing,
   Clock,
   CornerDownLeft,
   FlaskConical,
@@ -16,21 +18,38 @@ import {
   Pause,
   Play,
   Plug,
+  Power,
   Puzzle,
   RefreshCw,
+  RotateCcw,
   ScrollText,
   Search,
   Server,
   Settings,
+  ShieldCheck,
+  ShieldOff,
+  Signal,
   SkipForward,
   Sparkles,
   Square,
   SquareTerminal,
   Sun,
+  Trash2,
+  Volume2,
+  VolumeX,
+  Wand2,
   Wifi,
+  WifiOff,
   Workflow,
 } from '@lucide/vue';
-import type { SceneDefinition, SceneRunResult, TimerState } from '@shared/types';
+import type {
+  AutomationScenario,
+  LedPreset,
+  SceneDefinition,
+  SceneRunResult,
+  TimerState,
+  WifiStatus,
+} from '@shared/types';
 import { api, errorMessage } from '@/lib/api';
 import { sceneIcon } from '@/lib/sceneIcons';
 import {
@@ -38,10 +57,16 @@ import {
   loadSnapshot,
   pushToast,
   refreshAudio,
+  refreshEvents,
   refreshProbe,
+  refreshTimers,
+  setMuted,
+  setVolume,
   store,
   toggleTheme,
+  updateSettings,
 } from '@/lib/store';
+import { loadUpdates, updateStore } from '@/lib/updates';
 
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ (event: 'update:open', value: boolean): void }>();
@@ -60,12 +85,17 @@ interface IndexedCommand extends CommandItem {
   index: number;
 }
 
+interface SpeechResult {
+  completed: boolean;
+  phrases: number;
+}
+
 const NAV_ITEMS: Array<{ to: string; label: string; hint: string; icon: Component; keywords: string }> = [
   { to: '/', label: 'Обзор станции', hint: 'Метрики, громкость, быстрые действия', icon: LayoutDashboard, keywords: 'dashboard главная обзор станция' },
   { to: '/scenes', label: 'Сцены', hint: 'Готовые настроения в одно нажатие', icon: Sparkles, keywords: 'scenes сцены утро ночь кино вечеринка' },
   { to: '/timers', label: 'Таймеры и напоминания', hint: 'Таймер сна и голосовые напоминания', icon: AlarmClock, keywords: 'timers таймер сон напоминания будильник' },
   { to: '/alice', label: 'Алиса', hint: 'Локальные команды и плеер', icon: Mic, keywords: 'alice алиса плеер музыка голос' },
-  { to: '/sounds', label: 'Sound Studio', hint: 'Звуки станции и предпросмотр', icon: AudioLines, keywords: 'sounds звуки sound studio' },
+  { to: '/sounds', label: 'Sound Studio', hint: 'Звуки станции и предпросмотр', icon: AudioLines, keywords: 'sounds звуки sound studio озвучка голос' },
   { to: '/led', label: 'LED Studio', hint: 'Цвета и анимации кольца', icon: Lightbulb, keywords: 'led кольцо свет подсветка' },
   { to: '/fun', label: 'Fun Lab', hint: 'Световые эффекты и случайные звуки', icon: FlaskConical, keywords: 'fun lab эффекты приколы' },
   { to: '/wifi', label: 'Wi-Fi', hint: 'Сети, пароли и переключение', icon: Wifi, keywords: 'wifi wi-fi сеть вайфай' },
@@ -87,8 +117,22 @@ const inputEl = ref<HTMLInputElement | null>(null);
 const listEl = ref<HTMLDivElement | null>(null);
 const scenes = ref<SceneDefinition[]>([]);
 const scenesLoaded = ref(false);
+const ledPresets = ref<LedPreset[]>([]);
+const scenarios = ref<AutomationScenario[]>([]);
+const wifiStatus = ref<WifiStatus | null>(null);
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+const allowlistEnabled = computed(() => store.settings?.allowlistEnabled !== false);
+const connectedNow = computed(() => isConnected.value);
+const mutedNow = computed(() => store.audio.state?.muted === true);
+const wifiConnected = computed(() => wifiStatus.value?.connected ?? null);
+const activeReminders = computed(() => store.timers?.reminders ?? []);
+
+/** «скажи привет» / «озвучь …» — the palette itself becomes the speaker. */
+const speechRequest = computed(() => {
+  const match = /^(?:скажи|озвучь|say)\s+(.{1,2000})$/i.exec(query.value.trim());
+  return match ? match[1]!.trim() : '';
+});
 
 function close(): void {
   emit('update:open', false);
@@ -102,6 +146,142 @@ async function runScene(scene: SceneDefinition): Promise<void> {
     else if (result.steps.some((step) => step.ok)) pushToast('info', `Сцена «${result.name}»: ${failed.length} шаг(ов) с ошибкой`);
     else pushToast('error', `Сцена «${result.name}» не сработала: ${failed[0]?.message ?? 'ошибка'}`);
     if (scene.steps.some((step) => step.kind === 'volume')) void refreshAudio().catch(() => undefined);
+  } catch (caught) {
+    pushToast('error', errorMessage(caught));
+  }
+}
+
+async function sayText(raw: string): Promise<void> {
+  const text = raw.trim().slice(0, 2000);
+  if (!text) return;
+  try {
+    const result = await api.post<SpeechResult>('/audio/say', { text, mood: 'neutral' }, 200_000);
+    pushToast(
+      result.completed ? 'ok' : 'info',
+      result.completed
+        ? `Алиса сказала${result.phrases > 1 ? ` (${result.phrases} фразы)` : ''}.`
+        : 'Алиса заговорила, но подтверждение конца фразы не пришло.',
+    );
+  } catch (caught) {
+    pushToast('error', errorMessage(caught));
+  }
+}
+
+async function stepVolume(delta: number): Promise<void> {
+  try {
+    if (!isConnected.value) {
+      pushToast('error', 'Станция не подключена');
+      return;
+    }
+    let current = store.audio.state?.volumePct ?? null;
+    if (current == null) {
+      await refreshAudio();
+      current = store.audio.state?.volumePct ?? null;
+    }
+    if (current == null) {
+      pushToast('error', 'Громкость станции сейчас недоступна');
+      return;
+    }
+    const target = Math.max(0, Math.min(100, Math.round(current + delta)));
+    await setVolume(target);
+    pushToast('ok', `Громкость ${target}%`);
+  } catch (caught) {
+    pushToast('error', errorMessage(caught));
+  }
+}
+
+async function setVolumeTo(target: number): Promise<void> {
+  try {
+    if (!isConnected.value) {
+      pushToast('error', 'Станция не подключена');
+      return;
+    }
+    await setVolume(target);
+    pushToast('ok', `Громкость ${target}%`);
+  } catch (caught) {
+    pushToast('error', errorMessage(caught));
+  }
+}
+
+async function toggleMuteAction(): Promise<void> {
+  try {
+    if (!isConnected.value) {
+      pushToast('error', 'Станция не подключена');
+      return;
+    }
+    if (!store.audio.state) await refreshAudio();
+    const next = !mutedNow.value;
+    await setMuted(next);
+    pushToast('ok', next ? 'Звук выключен' : 'Звук включён');
+  } catch (caught) {
+    pushToast('error', errorMessage(caught));
+  }
+}
+
+async function ledAction(path: string, okMessage: string): Promise<void> {
+  try {
+    const result = await api.post<{ message?: string }>(path, {});
+    pushToast('ok', result?.message || okMessage);
+  } catch (caught) {
+    pushToast('error', errorMessage(caught));
+  }
+}
+
+async function runLedPreset(preset: LedPreset): Promise<void> {
+  try {
+    await api.post('/led/animation', {
+      frames: preset.frames,
+      fps: preset.fps,
+      repeat: 2,
+      loop: false,
+    });
+    pushToast('ok', `Пресет «${preset.name}» запущен`);
+  } catch (caught) {
+    pushToast('error', errorMessage(caught));
+  }
+}
+
+async function loadWifiStatus(): Promise<void> {
+  try {
+    wifiStatus.value = await api.get<WifiStatus>('/wifi/status');
+  } catch {
+    wifiStatus.value = null;
+  }
+}
+
+async function loadAuxiliary(): Promise<void> {
+  if (!isConnected.value) {
+    wifiStatus.value = null;
+    return;
+  }
+  const [presetsResult, automationResult] = await Promise.allSettled([
+    api.get<{ presets: LedPreset[] }>('/led/presets'),
+    api.get<{ scenarios: AutomationScenario[] }>('/automation'),
+    loadWifiStatus(),
+    refreshTimers(),
+  ]);
+  if (presetsResult.status === 'fulfilled') ledPresets.value = presetsResult.value.presets;
+  if (automationResult.status === 'fulfilled') scenarios.value = automationResult.value.scenarios;
+}
+
+async function wifiScan(): Promise<void> {
+  try {
+    const result = await api.post<{ networks: unknown[] }>('/wifi/scan', {}, 30_000);
+    pushToast(
+      result.networks.length ? 'ok' : 'info',
+      result.networks.length ? `Найдено сетей: ${result.networks.length}` : 'Скан прошёл, но сетей не видно',
+    );
+    await loadWifiStatus();
+  } catch (caught) {
+    pushToast('error', errorMessage(caught));
+  }
+}
+
+async function wifiDisconnect(): Promise<void> {
+  try {
+    await api.post('/wifi/disconnect');
+    pushToast('info', 'Станция отключена от Wi-Fi');
+    await loadWifiStatus();
   } catch (caught) {
     pushToast('error', errorMessage(caught));
   }
@@ -124,6 +304,38 @@ async function cancelSleep(): Promise<void> {
   try {
     store.timers = await api.delete<TimerState>('/timers/sleep');
     pushToast('info', 'Таймер сна отменён');
+  } catch (caught) {
+    pushToast('error', errorMessage(caught));
+  }
+}
+
+async function addReminder(minutes: number): Promise<void> {
+  try {
+    const state = await api.post<TimerState>('/timers/reminders', {
+      text: `Напоминание через ${minutes} мин`,
+      inMinutes: minutes,
+      repeat: 'once',
+    });
+    store.timers = state;
+    pushToast('ok', `Напоминание через ${minutes} мин добавлено`);
+  } catch (caught) {
+    pushToast('error', errorMessage(caught));
+  }
+}
+
+async function removeReminder(reminder: { id: string; text: string }): Promise<void> {
+  try {
+    store.timers = await api.delete<TimerState>(`/timers/reminders/${encodeURIComponent(reminder.id)}`);
+    pushToast('info', `Напоминание «${reminder.text}» удалено`);
+  } catch (caught) {
+    pushToast('error', errorMessage(caught));
+  }
+}
+
+async function runScenario(scenario: AutomationScenario): Promise<void> {
+  try {
+    await api.post(`/automation/${encodeURIComponent(scenario.id)}/run`);
+    pushToast('ok', `Сценарий «${scenario.name}» запущен`);
   } catch (caught) {
     pushToast('error', errorMessage(caught));
   }
@@ -158,8 +370,59 @@ async function refreshDevice(): Promise<void> {
   }
 }
 
+async function refreshEventLog(): Promise<void> {
+  try {
+    await refreshEvents();
+    pushToast('ok', 'Журнал событий обновлён');
+  } catch (caught) {
+    pushToast('error', errorMessage(caught));
+  }
+}
+
+async function toggleAllowlistAction(): Promise<void> {
+  const enabled = allowlistEnabled.value;
+  try {
+    await updateSettings({ allowlistEnabled: !enabled });
+    pushToast(
+      enabled ? 'info' : 'ok',
+      enabled
+        ? 'Белые списки отключены: произвольные команды и пути разрешены'
+        : 'Белые списки включены',
+    );
+  } catch (caught) {
+    pushToast('error', errorMessage(caught));
+  }
+}
+
+async function checkUpdatesAction(): Promise<void> {
+  await loadUpdates(true);
+  if (updateStore.error) {
+    pushToast('error', updateStore.error);
+    return;
+  }
+  if (updateStore.info?.updateAvailable) {
+    pushToast('info', `Доступна версия ${updateStore.info.latestVersion}`);
+  } else {
+    pushToast('ok', `Установлена актуальная версия ${updateStore.info?.currentVersion ?? ''}`.trim());
+  }
+}
+
 const allItems = computed<CommandItem[]>(() => {
   const items: CommandItem[] = [];
+
+  const spoken = speechRequest.value;
+  if (spoken) {
+    items.push({
+      id: 'speech:custom',
+      label: `Сказать голосом Алисы: «${spoken.length > 48 ? `${spoken.slice(0, 45)}…` : spoken}»`,
+      hint: 'Озвучка нейтральной интонацией через /audio/say',
+      group: 'Голос Алисы',
+      icon: Mic,
+      keywords: 'скажи озвучь say голос алиса озвучка',
+      run: () => sayText(spoken),
+    });
+  }
+
   for (const nav of NAV_ITEMS) {
     items.push({
       id: `nav:${nav.to}`,
@@ -188,23 +451,154 @@ const allItems = computed<CommandItem[]>(() => {
 
   items.push(
     {
-      id: 'action:theme',
-      label: 'Переключить тему',
-      hint: store.theme === 'light' ? 'Включить тёмную' : 'Включить светлую',
-      group: 'Действия',
-      icon: store.theme === 'light' ? Moon : Sun,
-      keywords: 'тема theme светлая тёмная переключить',
-      run: () => toggleTheme(),
+      id: 'speech:test',
+      label: 'Озвучка голосом Алисы',
+      hint: 'Сказать «Проверка связи» голосом станции',
+      group: 'Голос Алисы',
+      icon: Mic,
+      keywords: 'озвучка голосом алисы сказать голос tts voice speech проверка связи',
+      run: () => sayText('Проверка связи'),
     },
     {
-      id: 'action:refresh',
-      label: 'Обновить данные со станции',
-      hint: 'Перечитать устройство и возможности',
-      group: 'Действия',
-      icon: RefreshCw,
-      keywords: 'обновить refresh перечитать',
-      run: () => refreshDevice(),
+      id: 'volume:up',
+      label: 'Громкость: громче на 10%',
+      hint: store.audio.state?.volumePct != null ? `Сейчас ${store.audio.state.volumePct}%` : 'Прибавить звук станции',
+      group: 'Громкость',
+      icon: Volume2,
+      keywords: 'громче громкость звук volume up плюс прибавить',
+      run: () => stepVolume(10),
     },
+    {
+      id: 'volume:down',
+      label: 'Громкость: тише на 10%',
+      hint: store.audio.state?.volumePct != null ? `Сейчас ${store.audio.state.volumePct}%` : 'Убавить звук станции',
+      group: 'Громкость',
+      icon: Volume2,
+      keywords: 'тише громкость звук volume down минус убавить',
+      run: () => stepVolume(-10),
+    },
+    {
+      id: 'volume:mute',
+      label: mutedNow.value ? 'Включить звук' : 'Выключить звук',
+      hint: mutedNow.value ? 'Снять mute' : 'Тишина на станции',
+      group: 'Громкость',
+      icon: mutedNow.value ? Volume2 : VolumeX,
+      keywords: 'mute звук тишина выключить включить без звука',
+      run: () => toggleMuteAction(),
+    },
+  );
+
+  for (const pct of [25, 50, 75, 100]) {
+    items.push({
+      id: `volume:set:${pct}`,
+      label: `Громкость ${pct}%`,
+      hint: 'Установить точное значение',
+      group: 'Громкость',
+      icon: Volume2,
+      keywords: `громкость volume ${pct} процент звук`,
+      run: () => setVolumeTo(pct),
+    });
+  }
+
+  items.push(
+    {
+      id: 'led:on',
+      label: 'LED: включить',
+      hint: 'Вернуть кольцу последние цвета или штатную индикацию',
+      group: 'LED',
+      icon: Power,
+      keywords: 'led кольцо свет включить on подсветка',
+      run: () => ledAction('/led/on', 'LED-кольцо включено'),
+    },
+    {
+      id: 'led:off',
+      label: 'LED: выключить',
+      hint: 'Погасить кольцо станции',
+      group: 'LED',
+      icon: Power,
+      keywords: 'led кольцо свет выключить off подсветка погасить',
+      run: () => ledAction('/led/off', 'LED-кольцо выключено'),
+    },
+    {
+      id: 'led:reset',
+      label: 'LED: сбросить эффект',
+      hint: 'Остановить эффект и вернуть прежний цвет',
+      group: 'LED',
+      icon: RotateCcw,
+      keywords: 'led кольцо сброс reset вернуть цвет эффект',
+      run: () => ledAction('/led/reset', 'Кольцо возвращено к цвету до эффекта'),
+    },
+    {
+      id: 'led:restore',
+      label: 'LED: штатная индикация Алисы',
+      hint: 'Вернуть кольцо родному поведению',
+      group: 'LED',
+      icon: Wand2,
+      keywords: 'led кольцо штатная restore native индикация алиса',
+      run: () => ledAction('/led/restore', 'Кольцу возвращена штатная индикация'),
+    },
+    {
+      id: 'led:animation-stop',
+      label: 'LED: остановить анимацию',
+      hint: 'Стоп текущему эффекту',
+      group: 'LED',
+      icon: Square,
+      keywords: 'led анимация стоп stop эффект кольцо',
+      run: () => ledAction('/led/animation/stop', 'Анимация остановлена'),
+    },
+  );
+
+  for (const preset of ledPresets.value) {
+    items.push({
+      id: `led:preset:${preset.id}`,
+      label: `LED-пресет: ${preset.name}`,
+      hint: `${preset.frames.length} кадр(ов) · ${preset.fps} fps`,
+      group: 'LED',
+      icon: Lightbulb,
+      keywords: `${preset.id} led пресет preset анимация кольцо ${preset.name}`,
+      run: () => runLedPreset(preset),
+    });
+  }
+
+  items.push(
+    {
+      id: 'wifi:scan',
+      label: 'Wi-Fi: сканировать эфир',
+      hint: 'wpa_cli scan и список видимых сетей',
+      group: 'Wi-Fi',
+      icon: Signal,
+      keywords: 'wifi wi-fi сканировать скан сети эфир scan',
+      run: () => wifiScan(),
+    },
+    {
+      id: 'wifi:status',
+      label: 'Wi-Fi: обновить состояние',
+      hint: wifiStatus.value?.connected?.ssid
+        ? `Сейчас подключено к «${wifiStatus.value.connected.ssid}»`
+        : 'Прочитать сеть, IP и сохранённые сети',
+      group: 'Wi-Fi',
+      icon: RefreshCw,
+      keywords: 'wifi wi-fi состояние обновить сеть статус status',
+      run: async () => {
+        await loadWifiStatus();
+        pushToast('ok', 'Состояние Wi-Fi обновлено');
+      },
+    },
+  );
+
+  if (wifiConnected.value) {
+    items.push({
+      id: 'wifi:disconnect',
+      label: 'Wi-Fi: отключиться от сети',
+      hint: `Текущая сеть — «${wifiConnected.value.ssid}»`,
+      group: 'Wi-Fi',
+      icon: WifiOff,
+      keywords: 'wifi wi-fi отключиться disconnect разорвать сеть',
+      run: () => wifiDisconnect(),
+    });
+  }
+
+  items.push(
     {
       id: 'alice:pause',
       label: 'Алиса: пауза',
@@ -267,6 +661,92 @@ const allItems = computed<CommandItem[]>(() => {
     });
   }
 
+  for (const minutes of [5, 15, 30, 60]) {
+    items.push({
+      id: `reminder:add:${minutes}`,
+      label: `Напоминание через ${minutes} мин`,
+      hint: 'Голосовое напоминание Алисы',
+      group: 'Таймеры',
+      icon: Bell,
+      keywords: `напоминание reminder ${minutes} минут таймер`,
+      run: () => addReminder(minutes),
+    });
+  }
+
+  for (const reminder of activeReminders.value) {
+    items.push({
+      id: `reminder:del:${reminder.id}`,
+      label: `Удалить напоминание: ${reminder.text}`,
+      hint: reminder.repeat === 'daily' ? 'Ежедневное' : 'Одноразовое',
+      group: 'Таймеры',
+      icon: Trash2,
+      keywords: `напоминание удалить reminder delete ${reminder.id} ${reminder.text}`,
+      run: () => removeReminder(reminder),
+    });
+  }
+
+  for (const scenario of scenarios.value) {
+    items.push({
+      id: `automation:${scenario.id}`,
+      label: `Сценарий: ${scenario.name}`,
+      hint: scenario.enabled ? 'Запустить вручную' : 'Выключен, но ручной запуск доступен',
+      group: 'Автоматизация',
+      icon: Workflow,
+      keywords: `${scenario.id} автоматизация сценарий scenario запустить ${scenario.name}`,
+      run: () => runScenario(scenario),
+    });
+  }
+
+  items.push(
+    {
+      id: 'action:theme',
+      label: 'Переключить тему',
+      hint: store.theme === 'light' ? 'Включить тёмную' : 'Включить светлую',
+      group: 'Действия',
+      icon: store.theme === 'light' ? Moon : Sun,
+      keywords: 'тема theme светлая тёмная переключить',
+      run: () => toggleTheme(),
+    },
+    {
+      id: 'action:refresh',
+      label: 'Обновить данные со станции',
+      hint: 'Перечитать устройство и возможности',
+      group: 'Действия',
+      icon: RefreshCw,
+      keywords: 'обновить refresh перечитать',
+      run: () => refreshDevice(),
+    },
+    {
+      id: 'action:events-refresh',
+      label: 'Обновить журнал событий',
+      hint: 'Перечитать Event Center',
+      group: 'Действия',
+      icon: ScrollText,
+      keywords: 'события журнал events обновить refresh лог',
+      run: () => refreshEventLog(),
+    },
+    {
+      id: 'action:allowlist',
+      label: allowlistEnabled.value ? 'Отключить белые списки' : 'Включить белые списки',
+      hint: allowlistEnabled.value
+        ? 'Разрешить произвольные команды и пути'
+        : 'Вернуть защиту терминала и файлов',
+      group: 'Действия',
+      icon: allowlistEnabled.value ? ShieldOff : ShieldCheck,
+      keywords: 'белые списки allowlist whitelist терминал файлы безопасность отключить включить',
+      run: () => toggleAllowlistAction(),
+    },
+    {
+      id: 'action:updates',
+      label: 'Проверить обновления',
+      hint: 'Спросить GitHub Releases о новой версии',
+      group: 'Действия',
+      icon: RefreshCw,
+      keywords: 'обновления обновить версия updates release проверить',
+      run: () => checkUpdatesAction(),
+    },
+  );
+
   return items;
 });
 
@@ -313,8 +793,13 @@ watch(
           scenesLoaded.value = false;
         });
     }
+    void loadAuxiliary();
   },
 );
+
+watch(query, (value) => {
+  if (value !== '') selectedIndex.value = 0;
+});
 
 watch(filtered, () => {
   const max = Math.max(0, flat.value.length - 1);
@@ -377,7 +862,7 @@ onUnmounted(() => window.removeEventListener('keydown', onWindowKeydown));
               type="text"
               autocomplete="off"
               spellcheck="false"
-              placeholder="Куда идём или что запустить? Например: сцены, таймер, пауза…"
+              placeholder="Например: скажи привет, озвучка, громче, LED, Wi-Fi…"
               aria-label="Поиск по командам"
               @keydown="onKeydown"
             />
@@ -413,7 +898,7 @@ onUnmounted(() => window.removeEventListener('keydown', onWindowKeydown));
               <Search :size="20" />
               <div>
                 <strong>Ничего не нашлось</strong>
-                <p>Попробуйте «сцена», «таймер», «файлы» или «пауза».</p>
+                <p>Попробуйте «скажи привет», «сцена», «громкость», «LED» или «Wi-Fi».</p>
               </div>
             </div>
           </div>

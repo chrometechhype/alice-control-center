@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { compareVersions, currentVersion } from '../server/update.ts';
+import { compareVersions, currentVersion, releaseApkAsset, verifySha256 } from '../server/update.ts';
 
 /**
  * Every alpha shares the core 1.0.0, so a comparison that drops the `-alpha.N` suffix makes versions
@@ -66,5 +67,59 @@ describe('the version the panel reports about itself', () => {
     withEnv(undefined, () => {
       expect(currentVersion()).toMatch(/^\d+\.\d+\.\d+/);
     });
+  });
+});
+
+describe('APK assets and checksum verification', () => {
+  const release = {
+    tag_name: 'v2.1.0',
+    name: '2.1.0',
+    html_url: 'https://github.com/chrometechhype/alice-control-center/releases/tag/v2.1.0',
+    body: null,
+    published_at: null,
+    draft: false,
+    prerelease: false,
+    assets: [
+      {
+        name: 'Alice-Control-Center-2.1.0-armv7.apk',
+        browser_download_url: 'https://example.test/armv7.apk',
+      },
+      {
+        name: 'Alice-Control-Center-2.1.0-arm64.apk',
+        browser_download_url: 'https://example.test/arm64.apk',
+      },
+      {
+        name: 'Alice-Control-Center-1.9.0-arm64.apk',
+        browser_download_url: 'https://example.test/old.apk',
+      },
+      {
+        name: 'Alice-Control-Center-2.1.0.zip',
+        browser_download_url: 'https://example.test/zip',
+      },
+    ],
+  };
+
+  it('prefers the arm64 APK matching the release version', () => {
+    expect(releaseApkAsset(release)?.name).toBe('Alice-Control-Center-2.1.0-arm64.apk');
+  });
+
+  it('falls back to armv7, then any APK, and returns null when none exist', () => {
+    const armv7Only = {
+      ...release,
+      assets: release.assets.filter((asset) => !asset.name.includes('arm64')),
+    };
+    expect(releaseApkAsset(armv7Only)?.name).toBe('Alice-Control-Center-2.1.0-armv7.apk');
+    expect(releaseApkAsset({ ...release, assets: [] })).toBeNull();
+    expect(releaseApkAsset({ ...release, assets: release.assets.filter((asset) => !asset.name.endsWith('.apk')) })).toBeNull();
+  });
+
+  it('accepts a matching SHA-256 and rejects a different one', () => {
+    const buffer = Buffer.from('apk-bytes');
+    const digest = '3f8b5a5c5c0e1a3b7f9e0f1c2d3e4f5061728394a5b6c7d8e9f0011223344556';
+    const actual = createHash('sha256').update(buffer).digest('hex');
+    expect(verifySha256(buffer, actual, 'APK')).toBe(actual);
+    expect(verifySha256(buffer, actual.toUpperCase(), 'APK')).toBe(actual);
+    expect(() => verifySha256(buffer, digest, 'APK')).toThrow();
+    expect(() => verifySha256(buffer, 'short', 'APK')).toThrow();
   });
 });

@@ -165,13 +165,6 @@ const capabilityRows = computed<CapabilityRow[]>(() => {
         : 'Не установлен · ACC не ставит автоматически',
     },
     {
-      label: 'ADB',
-      available: current.adb.available,
-      detail: current.adb.available
-        ? `Сеть: ${current.adb.details?.network ? 'включена' : 'выключена'}`
-        : 'ADB не обнаружен',
-    },
-    {
       label: 'Термозоны',
       available: current.thermal.available,
       detail: current.thermal.available ? `${thermalZones.value.length} зон` : 'Недоступно',

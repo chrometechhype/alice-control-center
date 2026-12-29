@@ -80,11 +80,11 @@ function goSetup(): void {
           </div>
         </div>
 
-        <a class="tg-card" href="https://t.me/myloveiskeri" target="_blank" rel="noopener noreferrer">
+        <a class="tg-card" href="https://t.me/mirrorvor" target="_blank" rel="noopener noreferrer">
           <img class="tg-avatar" src="/telegram/avatar.jpg" alt="Аватар Alexandr T." width="56" height="56" />
           <span class="tg-info">
             <strong>Alexandr T.</strong>
-            <span>@myloveiskeri</span>
+            <span>@mirrorvor · ТГК @mirrorvorhype</span>
             <span class="tg-note">Напишите, что добавить или что не работает — я читаю всё.</span>
           </span>
           <span class="tg-action">
@@ -93,7 +93,7 @@ function goSetup(): void {
           </span>
         </a>
         <div class="welcome-social">
-          <span>Исходники и обновления</span>
+          <span>Исходники, автор и канал</span>
           <SocialLinks labels />
         </div>
       </template>

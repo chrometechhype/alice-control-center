@@ -8,7 +8,6 @@ import {
   Info,
   Lightbulb,
   LoaderCircle,
-  Palette,
   Play,
   Power,
   RotateCcw,
@@ -481,11 +480,11 @@ async function restoreNative(): Promise<void> {
         <div>{{ error }}</div>
       </div>
 
-      <article class="card card--soft">
+      <article class="card fun-status">
         <div class="row-wrap" style="justify-content: space-between">
           <div class="row" style="gap: 12px">
-            <div class="empty-icon" style="width: 44px; height: 44px; border-radius: 13px; background: var(--primary-soft); color: var(--primary)">
-              <Sparkles :size="20" />
+            <div class="empty-icon fun-icon">
+              <Sparkles :size="19" />
             </div>
             <div>
               <div style="font-size: 14px; font-weight: 680">Сценарий на {{ zoneCount }} {{ zoneCount === 1 ? 'зоне' : 'зонах' }}</div>
@@ -497,13 +496,11 @@ async function restoreNative(): Promise<void> {
           </span>
           <span v-else class="pill pill--ok">кольцо доступно</span>
         </div>
-      </article>
 
-      <article class="card">
-        <div class="row-wrap" style="justify-content: space-between; gap: 16px; align-items: center">
+        <div class="fun-status__row">
           <div class="row" style="gap: 12px; min-width: 0">
-            <div class="empty-icon" style="width: 42px; height: 42px; border-radius: 13px; background: var(--primary-soft); color: var(--primary)">
-              <RotateCcw :size="19" />
+            <div class="empty-icon fun-icon">
+              <RotateCcw :size="18" />
             </div>
             <div style="min-width: 0">
               <div style="font-size: 13.5px; font-weight: 680">Работать без таймаута</div>
@@ -620,31 +617,33 @@ async function restoreNative(): Promise<void> {
         </div>
       </article>
 
-      <div class="split">
-        <article class="card">
-          <div class="card-title"><Palette :size="15" /> Как это работает</div>
-          <div class="form-grid mt-12">
-            <div class="info-line"><Zap :size="14" /><span>Анимация целиком выполняется на колонке, без канала SSH на каждый кадр.</span></div>
-            <div class="info-line"><Lightbulb :size="14" /><span>Цвета применяются ко всем доступным зонам кольца.</span></div>
-            <div class="info-line"><Eraser :size="14" /><span>Сцена закончилась — кольцо возвращается к цвету до неё, а не застывает на последнем кадре.</span></div>
-            <div class="info-line"><RotateCcw :size="14" /><span>«Штатный режим» возвращает триггер led_ring_fb.</span></div>
-            <div class="info-line"><Check :size="14" /><span>Сцены не перезапускают станцию и не меняют прошивку.</span></div>
+      <details class="card card--soft help-fold">
+        <summary><Info :size="15" /> Как это работает и ограничения</summary>
+        <div class="help-fold__body fun-help__grid">
+          <div>
+            <div class="section-title">Как это работает</div>
+            <div class="info-list mt-8">
+              <div class="info-line"><Zap :size="14" /><span>Анимация целиком выполняется на колонке, без канала SSH на каждый кадр.</span></div>
+              <div class="info-line"><Lightbulb :size="14" /><span>Цвета применяются ко всем доступным зонам кольца.</span></div>
+              <div class="info-line"><Eraser :size="14" /><span>Сцена закончилась — кольцо возвращается к цвету до неё, а не застывает на последнем кадре.</span></div>
+              <div class="info-line"><RotateCcw :size="14" /><span>«Штатный режим» возвращает триггер led_ring_fb.</span></div>
+              <div class="info-line"><Check :size="14" /><span>Сцены не перезапускают станцию и не меняют прошивку.</span></div>
+            </div>
           </div>
-        </article>
-
-        <article class="card card--soft">
-          <div class="card-title"><Info :size="15" /> Ограничения</div>
-          <ul class="check-list mt-12">
-            <li><Info :size="14" /><span>Нет синхронизации с музыкой: ACC не выдаёт желаемое за реальное.</span></li>
-            <li><Info :size="14" /><span>Выше 30 fps кольцо может обновляться неравномерно — это ограничение прошивки, а не SSH.</span></li>
-            <li><Info :size="14" /><span>«Сброс», «Выключить» и «Штатный режим» останавливают эффект на устройстве.</span></li>
-          </ul>
-          <div class="alert alert--info mt-12">
-            <Info :size="15" />
-            <div>Для точных цветов и статичных пресетов используйте LED Studio.</div>
+          <div>
+            <div class="section-title">Ограничения</div>
+            <ul class="check-list mt-8">
+              <li><Info :size="14" /><span>Нет синхронизации с музыкой: ACC не выдаёт желаемое за реальное.</span></li>
+              <li><Info :size="14" /><span>Выше 30 fps кольцо может обновляться неравномерно — это ограничение прошивки, а не SSH.</span></li>
+              <li><Info :size="14" /><span>«Сброс», «Выключить» и «Штатный режим» останавливают эффект на устройстве.</span></li>
+            </ul>
+            <div class="alert alert--info mt-8">
+              <Info :size="15" />
+              <div>Для точных цветов и статичных пресетов используйте LED Studio.</div>
+            </div>
           </div>
-        </article>
-      </div>
+        </div>
+      </details>
     </template>
 
     <ConfirmDialog
@@ -659,3 +658,37 @@ async function restoreNative(): Promise<void> {
     />
   </div>
 </template>
+
+<style scoped>
+.fun-icon {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.fun-status__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+.fun-help__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+}
+
+@media (max-width: 720px) {
+  .fun-help__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

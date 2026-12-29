@@ -3,6 +3,7 @@ import {
   maskWpaConfig,
   parseScanResults,
   parseWifiRead,
+  parseWpaLiveNetworks,
   parseWpaNetworks,
   parseWpaStatus,
   removeWpaNetwork,
@@ -190,5 +191,65 @@ describe('wpa_cli output', () => {
   it('reports no connection instead of pretending one when wpa_state is not COMPLETED', () => {
     const output = ['@@ACC_IFACE', 'wlan0', '@@ACC_CLI', '/usr/sbin/wpa_cli', '@@ACC_STATUS', 'wpa_state=SCANNING', '@@ACC_FILE', CONFIG, '@@ACC_END'].join('\n');
     expect(parseWifiRead(output).status.connected).toBeNull();
+  });
+});
+
+describe('live networks and duplicate SSIDs', () => {
+  it('parses wpa_cli list_networks including current and BSSID pins', () => {
+    const live = parseWpaLiveNetworks([
+      'network id / ssid / bssid / flags',
+      '6\tSasha_5G\tany\t',
+      '7\tSasha_5G\t5e:2b:48:b3:05:35\t[CURRENT]',
+    ].join('\n'));
+    expect(live).toEqual([
+      { id: 6, ssid: 'Sasha_5G', bssid: null, flags: '' },
+      { id: 7, ssid: 'Sasha_5G', bssid: '5e:2b:48:b3:05:35', flags: '[CURRENT]' },
+    ]);
+  });
+
+  it('attaches network id, BSSID and current flag to each config block', () => {
+    const config = [
+      'network={',
+      '    ssid="Sasha_5G"',
+      '    psk="one"',
+      '}',
+      '',
+      'network={',
+      '    ssid="Sasha_5G"',
+      '    psk="one"',
+      '    bssid=5e:2b:48:b3:05:35',
+      '}',
+    ].join('\n');
+    const live = parseWpaLiveNetworks('6\tSasha_5G\tany\t\n7\tSasha_5G\t5e:2b:48:b3:05:35\t[CURRENT]');
+    const networks = parseWpaNetworks(config, live);
+    expect(networks).toHaveLength(2);
+    expect(networks[0]).toMatchObject({ networkId: 6, bssid: null, current: false });
+    expect(networks[1]).toMatchObject({ networkId: 7, bssid: '5e:2b:48:b3:05:35', current: true });
+  });
+
+  it('collapses duplicate blocks when saving the same SSID again', () => {
+    const duplicated = [
+      'network={',
+      '    ssid="Sasha_5G"',
+      '    psk="old"',
+      '    key_mgmt=WPA-PSK',
+      '}',
+      '',
+      'network={',
+      '    ssid="Sasha_5G"',
+      '    psk="old"',
+      '    key_mgmt=WPA-PSK',
+      '}',
+      '',
+    ].join('\n');
+    const next = upsertWpaNetwork(duplicated, { ssid: 'Sasha_5G', password: 'newpass99', security: 'wpa2' });
+    expect(parseWpaNetworks(next)).toHaveLength(1);
+    expect(next).toContain('psk="newpass99"');
+    expect(next).not.toContain('psk="old"');
+  });
+
+  it('removes every block with the forgotten SSID', () => {
+    const next = removeWpaNetwork(`${CONFIG}network={\n    ssid="Дом"\n    psk="again"\n}\n`, 'Дом');
+    expect(parseWpaNetworks(next).map((item) => item.ssid)).toEqual(['Guest']);
   });
 });

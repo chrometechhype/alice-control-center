@@ -61,16 +61,12 @@ command -v yse 2>/dev/null
 command -v socat 2>/dev/null
 command -v ffmpeg 2>/dev/null
 command -v amixer 2>/dev/null
-command -v adb 2>/dev/null
 ls -l /data/opt/bin/fastfetch 2>/dev/null
 ls -l /data/opt/bin/yse 2>/dev/null
 echo @@YAM
 ls -d /data/quazar/yam 2>/dev/null
 pidof yamd 2>/dev/null
 netstat -ln 2>/dev/null | grep 8099
-echo @@ADB
-pidof adbd 2>/dev/null
-ls /data/quasar/activate_adb_quasmodrom /data/quasar/activate_network_adb 2>/dev/null
 echo @@LOGS
 ls /data/quasar/daemons_logs 2>/dev/null
 echo @@SOUNDS
@@ -178,10 +174,6 @@ export async function runProbe(adapter: StationAdapter): Promise<ProbeResult> {
   const yam = parseYamStatus(yamRaw);
   const yamDir = yamRaw.split('\n').some((line) => line.trim() === '/data/quazar/yam');
 
-  const adbSection = sections.ADB ?? '';
-  const adbRunning = /^\s*\d+\s*$/m.test(adbSection);
-  const adbNetwork = /activate_network_adb/.test(adbSection);
-
   const logsSection = sections.LOGS ?? '';
   const logFiles = logsSection.split('\n').map((line) => line.trim()).filter((line) => line.endsWith('.log'));
 
@@ -215,7 +207,6 @@ export async function runProbe(adapter: StationAdapter): Promise<ProbeResult> {
   if (!fastfetchPath) warnings.push('Fastfetch не установлен — доступна штатная системная диагностика');
   if (!ledZones.length) warnings.push('Управляемые LED через sysfs не обнаружены');
   if (!yamDir) warnings.push('YAM не установлен на устройстве');
-  if (!adbRunning) warnings.push('ADB-демон на устройстве не запущен');
 
   const capabilities: Capabilities = {
     system: capability(Boolean(kernel), undefined, {
@@ -269,9 +260,6 @@ export async function runProbe(adapter: StationAdapter): Promise<ProbeResult> {
       path: '/data/quazar/yam',
       running: yam.running,
       port: yam.port ?? 8099,
-    }),
-    adb: capability(adbRunning, adbRunning ? undefined : 'ADB-демон не запущен', {
-      network: adbNetwork,
     }),
     thermal: capability(thermalZones.length > 0, thermalZones.length ? undefined : 'Датчики температуры не найдены', {
       zones: thermalZones,

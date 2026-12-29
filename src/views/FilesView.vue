@@ -27,11 +27,12 @@ import OfflineState from '@/components/OfflineState.vue';
 import Modal from '@/components/Modal.vue';
 import { api, apiUrl, errorMessage, triggerDownload } from '@/lib/api';
 import { formatBytes, formatDateTime, formatRelative } from '@/lib/format';
-import { everConnected, isConnected, pushToast } from '@/lib/store';
+import { everConnected, isConnected, pushToast, store } from '@/lib/store';
 
 interface ListResult {
   path: string;
   parent: string | null;
+  allowlistEnabled?: boolean;
   entries: FileEntry[];
 }
 
@@ -50,6 +51,8 @@ const entries = ref<FileEntry[]>([]);
 const loading = ref(false);
 const error = ref('');
 const query = ref('');
+const gotoPath = ref('');
+const allowlistFromServer = ref(true);
 
 const uploadInput = ref<HTMLInputElement | null>(null);
 const uploading = ref(false);
@@ -73,24 +76,41 @@ const preview = ref<ReadResult | null>(null);
 const previewLoading = ref(false);
 const previewError = ref('');
 
+const allowlistEnabled = computed(
+  () => allowlistFromServer.value && store.settings?.allowlistEnabled !== false,
+);
+
 const activeRoot = computed(() =>
   roots.value.find((root) =>
     current.value === root.path || current.value.startsWith(`${root.path.replace(/\/+$/, '')}/`),
   ),
 );
-const canWrite = computed(() => Boolean(activeRoot.value?.writable));
-const isAtRoot = computed(() => Boolean(activeRoot.value && current.value === activeRoot.value.path));
+const canWrite = computed(() => (allowlistEnabled.value ? Boolean(activeRoot.value?.writable) : Boolean(current.value)));
+const isAtRoot = computed(() =>
+  allowlistEnabled.value
+    ? Boolean(activeRoot.value && current.value === activeRoot.value.path)
+    : current.value === '/' || !current.value,
+);
 const canGoUp = computed(
   () =>
-    Boolean(activeRoot.value) &&
-    !isAtRoot.value &&
     parent.value != null &&
-    parent.value.startsWith(activeRoot.value?.path ?? '\u0000'),
+    (allowlistEnabled.value
+      ? Boolean(activeRoot.value) &&
+        !isAtRoot.value &&
+        parent.value.startsWith(activeRoot.value?.path ?? '\u0000')
+      : current.value !== '/' && Boolean(current.value)),
 );
 
 const crumbs = computed(() => {
   const root = activeRoot.value;
-  if (!root) return [] as Array<{ name: string; path: string }>;
+  if (!root) {
+    // With the allowlist off the panel can be anywhere on the station: build crumbs from the path.
+    const parts = current.value.split('/').filter(Boolean);
+    return parts.map((name, index) => ({
+      name,
+      path: `/${parts.slice(0, index + 1).join('/')}`,
+    }));
+  }
   const rest = current.value.slice(root.path.length).split('/').filter(Boolean);
   return rest.map((name, index) => ({
     name,
@@ -112,6 +132,7 @@ function joinPath(...parts: string[]): string {
 }
 
 function rootLabel(): string {
+  if (!allowlistEnabled.value) return '/';
   return activeRoot.value?.label || current.value;
 }
 
@@ -144,6 +165,8 @@ async function list(path: string): Promise<void> {
     current.value = result.path;
     parent.value = result.parent;
     entries.value = result.entries;
+    gotoPath.value = result.path;
+    if (typeof result.allowlistEnabled === 'boolean') allowlistFromServer.value = result.allowlistEnabled;
     query.value = '';
   } catch (caught) {
     error.value = errorMessage(caught);
@@ -162,6 +185,12 @@ function openEntry(entry: FileEntry): void {
 
 function goUp(): void {
   if (canGoUp.value && parent.value != null) void list(parent.value);
+}
+
+function goToPath(): void {
+  const target = gotoPath.value.trim();
+  if (!target || loading.value) return;
+  void list(target.startsWith('/') ? target : `/${target}`);
 }
 
 async function openPreview(entry: FileEntry): Promise<void> {
@@ -303,11 +332,27 @@ watch(isConnected, (connected) => {
       <div>
         <h1>Файловый менеджер</h1>
         <p>
-          Только разрешённые каталоги. Пути проверяются на выход за пределы root на стороне
-          backend, запись ограничена каталогами с правом <span class="code-inline">rw</span>.
+          <template v-if="allowlistEnabled">
+            Только разрешённые каталоги. Пути проверяются на выход за пределы root на стороне
+            backend, запись ограничена каталогами с правом <span class="code-inline">rw</span>.
+          </template>
+          <template v-else>
+            Белый список отключён в настройках: доступен любой каталог и файл станции, запись — без
+            ограничения корней. Осторожно с системными путями.
+          </template>
         </p>
       </div>
       <div class="page-head__actions">
+        <form v-if="!allowlistEnabled" class="row" style="gap: 6px" @submit.prevent="goToPath">
+          <input
+            v-model="gotoPath"
+            class="input mono"
+            style="width: 210px"
+            placeholder="/любой/путь"
+            aria-label="Перейти к пути"
+          />
+          <button class="btn btn--sm" type="submit" :disabled="loading || !gotoPath.trim()">Перейти</button>
+        </form>
         <button class="btn" :disabled="loading || !current" @click="list(current)">
           <RefreshCw :size="15" :class="{ spin: loading }" />
           Обновить
@@ -358,17 +403,20 @@ watch(isConnected, (connected) => {
               </span>
             </button>
           </div>
-          <div class="alert alert--info mt-12" style="font-size: 11px">
+          <div class="alert mt-12" :class="allowlistEnabled ? 'alert--info' : 'alert--warn'" style="font-size: 11px">
             <Info :size="14" />
-            <div>
-              Список каталогов задан в backend — произвольный путь не добавить. Предпросмотр читает
-              текстовые файлы до 512 КБ; двоичные файлы и архивы можно только скачать.
+            <div v-if="allowlistEnabled">
+              Каталоги заданы в backend. Отключите белые списки в настройках, чтобы открыть любой путь и
+              писать куда угодно. Предпросмотр — текст до 512 КБ, остальное только скачивание.
+            </div>
+            <div v-else>
+              Белый список выключен: поле «любой путь» в шапке открывает любой каталог, запись и удаление
+              разрешены по всей файловой системе станции.
             </div>
           </div>
-          <div v-if="rootsOnline && absentRoots.length" class="field-hint mt-8">
-            На этой колонке нет: {{ absentRoots.map((root) => root.label.toLowerCase()).join(', ') }}.
-            Такие каталоги скрыты — панель предлагает только то, что реально существует.
-          </div>
+          <p v-if="rootsOnline && absentRoots.length" class="footnote mt-8" style="margin-left: 0">
+            Нет на колонке: {{ absentRoots.map((root) => root.label.toLowerCase()).join(', ') }}.
+          </p>
         </aside>
 
         <div class="stack">

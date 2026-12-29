@@ -17,6 +17,7 @@ const RAW_BASE = 'https://raw.githubusercontent.com';
 const CACHE_TTL_MS = 15 * 60_000;
 const MIN_FORCE_INTERVAL_MS = 60_000;
 const MAX_ZIP_BYTES = 80 * 1024 * 1024;
+const MAX_APK_BYTES = 260 * 1024 * 1024;
 const MAX_ENTRIES = 4000;
 const CONFIRM_WORD = 'ОБНОВИТЬ';
 
@@ -24,15 +25,22 @@ const updatesDir = path.join(dataDir, 'updates');
 const cacheFile = path.join(updatesDir, 'cache.json');
 const stateFile = path.join(updatesDir, 'state.json');
 const stagingRoot = path.join(updatesDir, 'staging');
+/**
+ * On the phone the node runtime's data dir sits under the app's files dir, which the manifest's
+ * FileProvider exposes. Default stays inside data/ so the flag also works without the shell export.
+ */
+const apkDir = process.env.ACC_APK_DIR?.trim()
+  ? path.resolve(process.env.ACC_APK_DIR)
+  : path.join(dataDir, '..', 'apk');
 
-interface GithubAsset {
+export interface GithubAsset {
   name: string;
   size?: number | null;
   browser_download_url: string;
   digest?: string | null;
 }
 
-interface GithubRelease {
+export interface GithubRelease {
   tag_name: string;
   name: string | null;
   html_url: string;
@@ -339,6 +347,23 @@ function releaseAsset(release: GithubRelease): GithubAsset | null {
   return zips.find((asset) => asset.name.includes(version)) ?? zips[0];
 }
 
+/**
+ * Phone releases ship two ABI-split APKs. Prefer arm64, then armeabi-v7a; the same version must be
+ * in the file name so an unrelated .apk attached to the release is never installed by accident.
+ */
+export function releaseApkAsset(release: GithubRelease): GithubAsset | null {
+  const version = release.tag_name.replace(/^v/, '');
+  const apks = release.assets.filter((asset) => asset.name.toLowerCase().endsWith('.apk'));
+  if (!apks.length) return null;
+  const sameVersion = apks.filter((asset) => asset.name.includes(version));
+  const pool = sameVersion.length ? sameVersion : apks;
+  return (
+    pool.find((asset) => /arm64|aarch64/i.test(asset.name)) ??
+    pool.find((asset) => /armv7|armeabi/i.test(asset.name)) ??
+    pool[0]
+  );
+}
+
 const NOTE_HEADING = /исправл|нов|featur|fix|added|changed|улучшен/i;
 
 function cleanBullet(line: string): string {
@@ -381,16 +406,19 @@ export function summarizeRelease(body: string | null): string[] {
 async function buildInfo(release: GithubRelease): Promise<CachedUpdate> {
   const version = currentVersion();
   const latest = release.tag_name.replace(/^v/, '');
-  const asset = releaseAsset(release);
+  const zipAsset = releaseAsset(release);
+  const apkAsset = onPhone ? releaseApkAsset(release) : null;
+  const asset = onPhone ? apkAsset : zipAsset;
   return {
     currentVersion: version,
     latestVersion: latest,
     updateAvailable: compareVersions(latest, version) > 0,
-    canInstall: Boolean(asset) && !onPhone,
-    reason: onPhone
-      ? 'На телефоне панель обновляется новым APK, сама она себя не переустанавливает.'
-      : asset
-        ? undefined
+    canInstall: Boolean(asset),
+    installKind: onPhone ? 'apk' : 'zip',
+    reason: asset
+      ? undefined
+      : onPhone
+        ? 'В релизе нет APK для установки на телефон.'
         : 'В релизе нет ZIP-архива для установки.',
     repo: UPDATE_REPO,
     releaseUrl: release.html_url,
@@ -466,6 +494,7 @@ export async function checkForUpdates(force = false): Promise<UpdateInfo> {
         latestVersion: null,
         updateAvailable: false,
         canInstall: false,
+        installKind: onPhone ? 'apk' : 'zip',
         repo: UPDATE_REPO,
         releaseUrl: null,
         notes: '',
@@ -493,7 +522,11 @@ function sha256(buffer: Buffer): string {
   return createHash('sha256').update(buffer).digest('hex');
 }
 
-async function downloadAsset(url: string): Promise<Buffer> {
+async function downloadAsset(
+  url: string,
+  maxBytes: number = MAX_ZIP_BYTES,
+  timeoutMs = 90_000,
+): Promise<Buffer> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -504,7 +537,7 @@ async function downloadAsset(url: string): Promise<Buffer> {
     throw new AccError('UPDATE_BAD_ASSET', 'Архив обновления должен скачиваться по HTTPS.', 502);
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 90_000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(parsed, {
       redirect: 'follow',
@@ -515,11 +548,11 @@ async function downloadAsset(url: string): Promise<Buffer> {
       throw new AccError('UPDATE_DOWNLOAD_FAILED', `Не удалось скачать обновление (${response.status}).`, 502);
     }
     const declared = Number(response.headers.get('content-length') ?? 0);
-    if (declared > MAX_ZIP_BYTES) {
+    if (declared > maxBytes) {
       throw new AccError('UPDATE_TOO_LARGE', 'Архив обновления больше допустимого размера.', 413);
     }
     const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length > MAX_ZIP_BYTES) {
+    if (buffer.length > maxBytes) {
       throw new AccError('UPDATE_TOO_LARGE', 'Архив обновления больше допустимого размера.', 413);
     }
     return buffer;
@@ -591,14 +624,66 @@ function scheduleShutdown(): void {
   setTimeout(() => shutdownForUpdate(), 900);
 }
 
-export async function installUpdate(confirm: string): Promise<UpdateInstallResult> {
-  if (onPhone) {
+export function verifySha256(buffer: Buffer, expected: string, what: string): string {
+  const actual = sha256(buffer);
+  const left = Buffer.from(actual, 'hex');
+  const right = Buffer.from(expected, 'hex');
+  if (left.length !== right.length || !timingSafeEqual(left, right)) {
     throw new AccError(
-      'UPDATE_ON_PHONE',
-      'На телефоне панель обновляется установкой нового APK — сама она себя не переустанавливает.',
-      400,
+      'UPDATE_BAD_HASH',
+      `Контрольная сумма ${what} не совпала. Установка отменена.`,
+      409,
     );
   }
+  return actual;
+}
+
+async function installPhoneUpdate(release: GithubRelease, info: CachedUpdate): Promise<UpdateInstallResult> {
+  const asset = releaseApkAsset(release);
+  if (!asset) {
+    throw new AccError('UPDATE_NO_ASSET', 'В релизе нет APK для установки на телефон.', 409);
+  }
+  const expected = await expectedDigest(release, asset);
+  if (!expected) {
+    throw new AccError(
+      'UPDATE_UNVERIFIED',
+      'У релиза нет контрольной суммы SHA-256. Установка отменена ради безопасности.',
+      409,
+    );
+  }
+  const buffer = await downloadAsset(asset.browser_download_url, MAX_APK_BYTES, 300_000);
+  const actual = verifySha256(buffer, expected, 'APK');
+  const version = info.latestVersion ?? '0.0.0';
+  const fileName = `Alice-Control-Center-${version}.apk`;
+  fs.mkdirSync(apkDir, { recursive: true });
+  // Keep one APK around: an interrupted previous install must not leave a second copy eating storage.
+  for (const entry of fs.readdirSync(apkDir)) {
+    if (entry.toLowerCase().endsWith('.apk') && entry !== fileName) {
+      fs.rmSync(path.join(apkDir, entry), { force: true });
+    }
+  }
+  const target = path.join(apkDir, fileName);
+  const tmp = `${target}.tmp`;
+  fs.writeFileSync(tmp, buffer);
+  fs.renameSync(tmp, target);
+  eventLog.append({
+    level: 'info',
+    module: 'settings',
+    operation: 'update-install',
+    result: 'ok',
+    message: `APK ${version} скачан и проверен`,
+    details: { from: currentVersion(), to: version, asset: asset.name, sha256: actual },
+  });
+  return {
+    status: 'ready',
+    version,
+    message: 'APK скачан и проверен по SHA-256. Открываем системный установщик…',
+    path: target,
+    sha256: actual,
+  };
+}
+
+export async function installUpdate(confirm: string): Promise<UpdateInstallResult> {
   if (confirm !== CONFIRM_WORD) {
     throw new AccError('UPDATE_NOT_CONFIRMED', `Для установки введите «${CONFIRM_WORD}».`, 400);
   }
@@ -607,6 +692,7 @@ export async function installUpdate(confirm: string): Promise<UpdateInstallResul
   if (!info.updateAvailable) {
     throw new AccError('UPDATE_NOT_AVAILABLE', 'Установленная версия уже актуальна.', 409);
   }
+  if (onPhone) return installPhoneUpdate(release, info);
   const asset = releaseAsset(release);
   if (!asset) {
     throw new AccError('UPDATE_NO_ASSET', 'В релизе нет ZIP-архива для установки.', 409);
@@ -620,12 +706,7 @@ export async function installUpdate(confirm: string): Promise<UpdateInstallResul
     );
   }
   const buffer = await downloadAsset(asset.browser_download_url);
-  const actual = sha256(buffer);
-  const left = Buffer.from(actual, 'hex');
-  const right = Buffer.from(expected, 'hex');
-  if (left.length !== right.length || !timingSafeEqual(left, right)) {
-    throw new AccError('UPDATE_BAD_HASH', 'Контрольная сумма архива не совпала. Установка отменена.', 409);
-  }
+  verifySha256(buffer, expected, 'архива');
 
   ensureUpdatesDir();
   fs.rmSync(stagingRoot, { recursive: true, force: true });

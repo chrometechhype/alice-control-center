@@ -510,14 +510,14 @@ onUnmounted(() => {
     </div>
 
     <article class="card card--flush reminder-list-card">
-      <div class="card-head" style="padding: 18px 20px 0; margin-bottom: 10px">
+      <div class="card-head" style="padding: 14px 16px 0; margin-bottom: 8px">
         <div>
           <div class="card-title"><AlarmClock :size="15" /> Очередь напоминаний</div>
           <div class="card-sub">Ближайшие сверху · ежедневные после срабатывания переезжают на следующие сутки</div>
         </div>
       </div>
 
-      <div v-if="reminders.length" class="reminder-list">
+      <div v-if="reminders.length" class="reminder-list scroll-pane">
         <div
           v-for="item in reminders"
           :key="item.id"
@@ -560,9 +560,10 @@ onUnmounted(() => {
       </div>
     </article>
 
-    <article class="card card--soft">
-      <div class="card-title"><Info :size="15" /> Как это работает</div>
-      <ul class="check-list mt-12">
+    <details class="card card--soft help-fold">
+      <summary><Info :size="15" /> Как это работает</summary>
+      <div class="help-fold__body">
+      <ul class="check-list">
         <li>
           <Info :size="14" />
           <span>Таймеры живут в процессе панели на этом компьютере, а не на станции: состояние хранится в <code>data/timers.json</code>.</span>
@@ -580,7 +581,8 @@ onUnmounted(() => {
           <span>Одновременно можно держать до 50 напоминаний; время — от 3 секунд до 30 дней вперёд, максимум на год.</span>
         </li>
       </ul>
-    </article>
+          </div>
+    </details>
   </div>
 </template>
 
@@ -592,18 +594,18 @@ onUnmounted(() => {
 .sleep-active {
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 14px;
   flex-wrap: wrap;
-  padding: 16px;
-  margin-bottom: 16px;
-  border-radius: 22px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border-radius: 18px;
   background: var(--surface-2);
 }
 
 .sleep-ring {
   --sleep-progress: 0;
-  width: 132px;
-  height: 132px;
+  width: 104px;
+  height: 104px;
   flex: none;
   border-radius: 50%;
   display: grid;
@@ -614,8 +616,8 @@ onUnmounted(() => {
 }
 
 .sleep-ring__inner {
-  width: 108px;
-  height: 108px;
+  width: 84px;
+  height: 84px;
   border-radius: 50%;
   background: var(--surface);
   display: flex;
@@ -629,7 +631,7 @@ onUnmounted(() => {
 }
 
 .sleep-time {
-  font-size: 25px;
+  font-size: 20px;
   font-weight: 760;
   letter-spacing: -0.02em;
   line-height: 1;
@@ -658,7 +660,7 @@ onUnmounted(() => {
 .sleep-set {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 9px;
 }
 
 .chip-row {
@@ -733,7 +735,7 @@ onUnmounted(() => {
 .reminder-form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 9px;
 }
 
 .reminder-list {
@@ -744,8 +746,8 @@ onUnmounted(() => {
 .reminder-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 20px;
+  gap: 10px;
+  padding: 9px 16px;
   border-top: 1px solid var(--line);
 }
 
@@ -762,10 +764,10 @@ onUnmounted(() => {
 }
 
 .reminder-row__icon {
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
   flex: none;
-  border-radius: 12px;
+  border-radius: 10px;
   display: grid;
   place-items: center;
   background: var(--primary-soft);
@@ -800,8 +802,8 @@ onUnmounted(() => {
 .reminder-empty {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 20px;
+  gap: 12px;
+  padding: 14px 16px;
   border-top: 1px solid var(--line);
   color: var(--text-soft);
 }

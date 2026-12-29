@@ -23,8 +23,8 @@ export const configFile = path.join(dataDir, 'config.json');
 export const timersFile = path.join(dataDir, 'timers.json');
 
 /**
- * The APK bakes this in. Everything the panel can only do on a computer — run adb or ffmpeg, download
- * a tool, edit the Windows firewall, reinstall itself — has to say so honestly instead of failing.
+ * The APK bakes this in. Everything the panel can only do on a computer — download a tool,
+ * edit the Windows firewall, reinstall itself — has to say so honestly instead of failing.
  */
 export const onPhone = process.env.ACC_MOBILE === '1';
 export const eventsFile = path.join(dataDir, 'events.jsonl');
@@ -36,6 +36,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   pollIntervalMs: 5000,
   lanAccess: false,
   autoConnect: true,
+  allowlistEnabled: true,
 };
 
 interface PersistedConfig {
@@ -171,6 +172,7 @@ export function publicSettings(): PublicSettings {
     pollIntervalMs: config.settings.pollIntervalMs,
     lanAccess: config.settings.lanAccess,
     autoConnect: config.settings.autoConnect,
+    allowlistEnabled: config.settings.allowlistEnabled,
     lanAddresses: lanAddresses(),
     lanTokenSet: Boolean(config.lanToken),
     phone: onPhone,

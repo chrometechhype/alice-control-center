@@ -401,35 +401,3 @@ export function baseName(remotePath: string): string {
   return remotePath.split('/').filter(Boolean).pop() ?? remotePath;
 }
 
-export interface AdbDevice {
-  serial: string;
-  state: string;
-  model: string | null;
-  product: string | null;
-  transportId: string | null;
-}
-
-export function parseAdbDevices(text: string): AdbDevice[] {
-  const devices: AdbDevice[] = [];
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || /^List of devices/i.test(trimmed) || trimmed.startsWith('*')) continue;
-    const parts = trimmed.split(/\s+/);
-    if (parts.length < 2) continue;
-    const [serial, state, ...rest] = parts;
-    if (!state) continue;
-    const attrs: Record<string, string> = {};
-    for (const item of rest) {
-      const [key, value] = item.split(':');
-      if (key && value) attrs[key] = value;
-    }
-    devices.push({
-      serial,
-      state,
-      model: attrs.model ?? null,
-      product: attrs.product ?? null,
-      transportId: attrs.transport_id ?? null,
-    });
-  }
-  return devices;
-}

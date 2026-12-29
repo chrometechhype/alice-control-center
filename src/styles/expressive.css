@@ -3651,3 +3651,220 @@ a.device-mini {
     animation: none !important;
   }
 }
+
+/* ---------- 2.1.0 density pass ----------
+   The console used to breathe too much: 20 px gaps, 26 px card corners and tall stat tiles left
+   whole screens scrolling for one glance of data. Tighter rhythm, same hierarchy. */
+
+.page {
+  padding: 14px 14px 36px;
+  gap: 14px;
+  max-width: 1560px;
+}
+
+.page-head {
+  gap: 10px 16px;
+  align-items: center;
+}
+
+.page-head p {
+  margin-top: 4px;
+}
+
+.card {
+  padding: 16px 18px;
+  border-radius: 22px;
+}
+
+.card-head {
+  margin-bottom: 12px;
+}
+
+.stack {
+  gap: 12px;
+}
+
+.grid-2,
+.grid-3,
+.grid-4 {
+  gap: 12px;
+}
+
+.split {
+  gap: 12px;
+}
+
+.stat {
+  padding: 14px 16px;
+  gap: 6px;
+  border-radius: 20px;
+}
+
+.stat-value {
+  font-size: 30px;
+}
+
+.kv-row {
+  padding: 7px 0;
+}
+
+.setting-row {
+  padding: 10px 0;
+  gap: 8px 16px;
+}
+
+.setting-row__text span {
+  line-height: 1.4;
+}
+
+.alert {
+  padding: 10px 12px;
+  border-radius: 16px;
+}
+
+.event-row {
+  padding: 8px 16px;
+  gap: 10px;
+}
+
+.list-row,
+.sound-row {
+  padding: 8px 16px;
+}
+
+.file-toolbar {
+  padding: 10px 14px;
+  gap: 8px;
+}
+
+.file-layout {
+  gap: 12px;
+}
+
+.file-table td {
+  padding: 7px 12px;
+}
+
+.table td {
+  padding: 8px 12px;
+}
+
+.scene-grid {
+  gap: 10px;
+}
+
+.scene-preview {
+  height: 76px;
+}
+
+.compact-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.compact-stats .stat {
+  padding: 11px 14px;
+  gap: 2px;
+  border-radius: 18px;
+}
+
+.compact-stats .stat-top {
+  font-size: 11px;
+}
+
+.compact-stats .stat-top svg {
+  width: 13px;
+  height: 13px;
+}
+
+.compact-stats .stat-value {
+  font-size: 24px;
+  letter-spacing: -0.035em;
+}
+
+.compact-stats .stat-foot {
+  font-size: 10.5px;
+}
+
+.footnote {
+  margin: 0 2px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.help-fold {
+  padding: 0;
+  overflow: hidden;
+}
+
+.help-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.help-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.help-fold > summary::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform 0.15s var(--ease);
+}
+
+.help-fold[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.help-fold[open] > summary {
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+
+.help-fold__body {
+  padding: 12px 16px 14px;
+}
+
+@media (min-width: 1600px) {
+  .split--balanced {
+    column-gap: 12px;
+  }
+
+  .split--balanced .card {
+    margin-bottom: 12px;
+  }
+}
+
+@media (max-width: 720px) {
+  .page {
+    padding: 12px calc(10px + var(--safe-right)) calc(36px + var(--safe-bottom)) calc(10px + var(--safe-left));
+    gap: 12px;
+  }
+
+  .card {
+    padding: 14px;
+    border-radius: 20px;
+  }
+
+  .stat {
+    padding: 12px 14px;
+  }
+
+  .compact-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

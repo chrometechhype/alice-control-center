@@ -450,7 +450,7 @@ onMounted(() => {
         <div>{{ error }}</div>
       </div>
 
-      <div class="grid grid-4">
+      <div class="compact-stats">
         <div class="card stat">
           <div class="stat-top"><span class="stat-label">Файлов</span><AudioLines :size="15" class="muted" /></div>
           <div class="stat-value">{{ listing?.files.length ?? '—' }}</div>
@@ -638,16 +638,14 @@ onMounted(() => {
                 id="speech-text"
                 v-model="speechText"
                 class="textarea"
-                rows="3"
+                rows="2"
                 :maxlength="speechLimit"
                 :disabled="speaking || !isConnected"
                 placeholder="Например: загрузка завершена"
               />
               <span class="field-hint">
-                {{ speechText.trim().length }}/{{ speechLimit }} · длинная фраза разбивается на
-                предложения, и каждое получает свою интонацию: иначе «?» и «!» в середине теряются.
-                Знаки «|» и «||» ставят паузу. Технические слова (Wi-Fi, SSH, /data/sounds)
-                заменяются тем, как их читают вслух.
+                {{ speechText.trim().length }}/{{ speechLimit }} · «|» и «||» — пауза. Длинная фраза
+                делится по предложениям, каждое со своей интонацией; Wi-Fi и SSH читаются вслух.
               </span>
             </div>
             <div class="field">
@@ -672,8 +670,7 @@ onMounted(() => {
                 <span>Сказать тише обычного</span>
               </label>
               <div v-if="speechVolumeOn" class="field-hint">
-                Громкость вернётся на место, как только фраза закончится — ползунок на карточке не
-                сдвинется.
+                Громкость вернётся на место после фразы, ползунок на карточке не сдвинется.
               </div>
               <input
                 v-if="speechVolumeOn"

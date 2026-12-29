@@ -156,6 +156,7 @@ const aiPreset = computed(() => ai.value?.presets.find((item) => item.id === aiP
 const aiKeyRequired = computed(() => Boolean(aiPreset.value?.requiresKey) && !ai.value?.hasKey);
 
 const updateConfirm = ref(false);
+const updateIsApk = computed(() => updateStore.info?.installKind === 'apk');
 const releaseDate = computed(releaseDateLabel);
 const updateCheckedLabel = computed(() => {
   const ts = updateStore.info?.checkedAt;
@@ -540,7 +541,7 @@ onMounted(() => {
           </div>
         </article>
 
-        <article class="card">
+        <article class="card phone-card">
           <div class="card-head">
             <div>
               <div class="card-title"><Wifi :size="15" /> Доступ с телефона</div>
@@ -555,9 +556,8 @@ onMounted(() => {
             <div class="setting-row__text">
               <strong>Разрешить доступ по локальной сети</strong>
               <span>
-                Включается явно. После включения все запросы требуют токен доступа; backend начнёт
-                слушать сетевой адрес после перезапуска. Токен даёт полный доступ — кому он известен,
-                тот управляет станцией наравне с этим компьютером.
+                Включается явно. Запросы с других устройств требуют токен, backend начнёт слушать сеть
+                после перезапуска. Токен даёт полный доступ к станции.
               </span>
             </div>
             <div class="setting-row__control">
@@ -578,7 +578,7 @@ onMounted(() => {
               <span>Один на панель: с ним любое устройство в сети получает полный доступ.</span>
             </div>
             <div class="setting-row__control">
-              <span class="code-inline" style="min-width: 118px; text-align: center">
+              <span class="code-inline phone-token">
                 {{ tokenVisible && token ? token : token ? '••••••••••••' : 'не загружен' }}
               </span>
               <button
@@ -606,15 +606,34 @@ onMounted(() => {
           </div>
 
           <template v-if="lanEnabled">
-            <div class="row mt-12">
+            <div class="phone-actions">
               <button class="btn btn--soft btn--sm" :disabled="phoneLoading" @click="loadPhoneAccess">
                 <LoaderCircle v-if="phoneLoading" :size="14" class="spin" />
                 <Smartphone v-else :size="14" />
-                Проверить сеть для телефона
+                Проверить сеть
+              </button>
+              <button class="btn btn--sm" :disabled="qrLoading" @click="loadQr">
+                <LoaderCircle v-if="qrLoading" :size="14" class="spin" />
+                <QrCode v-else :size="14" />
+                {{ qr ? 'Скрыть QR' : 'Показать QR' }}
+              </button>
+              <button class="btn btn--ghost btn--sm" :disabled="!panelUrl" @click="copyPanelUrl">
+                <Copy :size="14" />
+                Скопировать адрес
+              </button>
+              <button
+                v-if="phone?.firewall.supported && !phone.firewall.ruleExists"
+                class="btn btn--sm"
+                :disabled="firewallBusy"
+                @click="firewallConfirm = true"
+              >
+                <LoaderCircle v-if="firewallBusy" :size="14" class="spin" />
+                <ShieldCheck v-else :size="14" />
+                Разрешить порт в брандмауэре
               </button>
               <span class="spacer" />
               <span v-if="phone" class="pill" :class="phone.listeningOn === '0.0.0.0' ? 'pill--ok' : 'pill--warn'">
-                {{ phone.listeningOn === '0.0.0.0' ? 'слушает сеть' : 'слушает только 127.0.0.1' }}
+                {{ phone.listeningOn === '0.0.0.0' ? 'слушает сеть' : 'слушает 127.0.0.1' }}
               </span>
             </div>
 
@@ -626,104 +645,80 @@ onMounted(() => {
             <div v-if="phone && !phone.addresses.length" class="alert alert--warn mt-8">
               <AlertTriangle :size="15" />
               <div>
-                У компьютера нет адреса в обычной локальной /24-сети. Проверьте, что Wi-Fi подключён и
-                адаптер не в режим «общедоступная сеть по VPN».
+                У компьютера нет адреса в обычной локальной /24-сети. Проверьте Wi-Fi и адаптер.
               </div>
             </div>
 
-            <div v-if="phone?.addresses.length" class="kv mt-12">
-              <div
-                v-for="entry in phone.addresses"
-                :key="entry.address"
-                class="kv-row"
-                :class="{ 'kv-row--active': entry.address === (chosenAddress || phone.best) }"
-              >
-                <span class="kv-key">
-                  {{ entry.interface }}
-                  <span v-if="entry.reachesStation" class="pill pill--ok" style="margin-left: 6px">сеть колонки</span>
-                </span>
-                <button
-                  type="button"
-                  class="kv-value mono kv-link"
-                  :title="`Показать QR для ${entry.address}`"
-                  @click="chooseAddress(entry.address)"
+            <div class="phone-grid" :class="{ 'phone-grid--qr': Boolean(qr?.dataUrl) }">
+              <div v-if="phone?.addresses.length" class="phone-addresses">
+                <div
+                  v-for="entry in phone.addresses"
+                  :key="entry.address"
+                  class="phone-address"
+                  :class="{ 'phone-address--active': entry.address === (chosenAddress || phone.best) }"
                 >
-                  http://{{ entry.address }}:{{ phone.port }}/
-                </button>
+                  <span class="phone-address__iface">
+                    {{ entry.interface }}
+                    <span v-if="entry.reachesStation" class="pill pill--ok">сеть колонки</span>
+                  </span>
+                  <button
+                    type="button"
+                    class="phone-address__url mono"
+                    :title="`Показать QR для ${entry.address}`"
+                    @click="chooseAddress(entry.address)"
+                  >
+                    http://{{ entry.address }}:{{ phone.port }}/
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="qr?.dataUrl" class="phone-qr">
+                <img :src="qr.dataUrl" alt="QR-код для доступа с телефона" />
+                <div class="phone-qr__meta">
+                  <span class="section-title">Адрес для телефона</span>
+                  <span class="code-inline">{{ qr.url }}</span>
+                  <span class="phone-footnote">Телефон должен быть в той же Wi-Fi-сети, что и компьютер.</span>
+                </div>
               </div>
             </div>
 
             <div v-if="phone?.firewall.supported && !phone.firewall.ruleExists" class="alert alert--warn mt-8">
               <ShieldCheck :size="15" />
               <div>
-                Брандмауэр Windows скорее всего блокирует входящие подключения к порту
-                {{ phone.port }}{{ phone.firewall.category ? ` (сеть помечена как «${phone.firewall.category}»)` : '' }}.
-                Без разрешения телефон откроет адрес, но страница останется грузиться вечно.
+                Брандмауэр Windows может блокировать порт {{ phone.port }}{{ phone.firewall.category ? ` (сеть «${phone.firewall.category}»)` : '' }}.
+                Без правила телефон откроет адрес, но страница останется грузиться.
               </div>
             </div>
+            <p v-else-if="phone?.firewall.ruleExists" class="phone-footnote">
+              Правило брандмауэра для порта {{ phone.port }} уже создано.
+            </p>
 
-            <div class="toolbar mt-8">
-              <button
-                v-if="phone?.firewall.supported && !phone.firewall.ruleExists"
-                class="btn"
-                :disabled="firewallBusy"
-                @click="firewallConfirm = true"
-              >
-                <LoaderCircle v-if="firewallBusy" :size="15" class="spin" />
-                <ShieldCheck v-else :size="15" />
-                Разрешить порт в брандмауэре
-              </button>
-              <span v-else-if="phone?.firewall.ruleExists" class="muted" style="font-size: 11.5px">
-                Правило брандмауэра для порта {{ phone.port }} уже создано.
-              </span>
-              <button class="btn btn--ghost btn--sm" :disabled="!panelUrl" @click="copyPanelUrl">
-                <Copy :size="14" />
-                Скопировать адрес
-              </button>
+            <div v-if="qrError" class="alert alert--warn mt-8">
+              <AlertTriangle :size="15" />
+              <div>{{ qrError }}</div>
             </div>
 
-            <div class="alert alert--info mt-12">
-              <Info :size="15" />
-              <div>
-                <strong>Если Wi-Fi раздаёт сам телефон.</strong> Телефон, ноутбук и колонка сидят в одной сети
-                телефона, поэтому адрес берите из списка выше — тот, что помечен «сеть колонки». На телефоне
-                откройте его в браузере и введите токен. Роутер при этом не нужен, интернет на телефоне может
-                быть мобильным. Не включайте на телефоне «изолированный режим» — он запрещает устройствам
-                видеть друг друга.
+            <details class="help-fold phone-help">
+              <summary>Подсказки по подключению телефона</summary>
+              <div class="help-fold__body phone-help__body">
+                <div class="info-line">
+                  <Info :size="15" />
+                  <span>
+                    <strong>Если Wi-Fi раздаёт сам телефон.</strong> Телефон, ноутбук и колонка в одной
+                    сети телефона — берите адрес с пометкой «сеть колонки» и откройте его в браузере.
+                    Роутер не нужен, интернет может быть мобильным. Не включайте «изолированный режим».
+                  </span>
+                </div>
+                <div class="info-line">
+                  <ShieldCheck :size="15" />
+                  <span>
+                    QR открывает панель, но токен всё равно вводится вручную. Не публикуйте порт backend
+                    в интернет и не включайте проброс — LAN-доступ только для доверенной домашней сети.
+                  </span>
+                </div>
               </div>
-            </div>
+            </details>
           </template>
-
-          <div class="toolbar mt-12">
-            <button class="btn btn--soft" :disabled="qrLoading" @click="loadQr">
-              <LoaderCircle v-if="qrLoading" :size="15" class="spin" />
-              <QrCode v-else :size="15" />
-              {{ qr ? 'Скрыть QR-код' : 'Показать QR-код' }}
-            </button>
-            <span class="muted" style="font-size: 11.5px">QR открывает панель, но токен всё равно нужно ввести.</span>
-          </div>
-
-          <div v-if="qrError" class="alert alert--warn mt-8">
-            <AlertTriangle :size="15" />
-            <div>{{ qrError }}</div>
-          </div>
-
-          <div v-if="qr?.dataUrl" class="mt-12" style="display: flex; gap: 16px; align-items: center; flex-wrap: wrap">
-            <img :src="qr.dataUrl" alt="QR-код для доступа с телефона" style="width: 180px; height: 180px; border-radius: 14px; border: 1px solid var(--line); background: #fff; padding: 8px" />
-            <div class="stack" style="gap: 6px">
-              <span class="section-title">Адрес для телефона</span>
-              <span class="code-inline">{{ qr.url }}</span>
-              <span class="muted" style="font-size: 11.5px">Телефон должен быть в той же Wi-Fi-сети, что и компьютер.</span>
-            </div>
-          </div>
-
-          <div class="alert alert--warn mt-12">
-            <Smartphone :size="15" />
-            <div>
-              Не публикуйте порт backend в интернет и не включайте проброс. LAN-доступ предназначен
-              только для доверенной домашней сети.
-            </div>
-          </div>
         </article>
 
         <article class="card">
@@ -952,7 +947,7 @@ onMounted(() => {
             >
               <LoaderCircle v-if="updateStore.installing" :size="15" class="spin" />
               <Download v-else :size="15" />
-              Установить {{ updateStore.info.latestVersion }}
+              {{ updateIsApk ? 'Скачать APK' : 'Установить' }} {{ updateStore.info.latestVersion }}
             </button>
           </div>
         </article>
@@ -1146,6 +1141,31 @@ onMounted(() => {
               {{ store.auth.required ? 'LAN + токен' : 'локальный' }}
             </span>
           </div>
+          <div class="setting-row">
+            <div class="setting-row__text">
+              <strong>Белые списки команд и путей</strong>
+              <span>
+                Включены: терминал принимает только разрешённые команды, а файловый менеджер —
+                только каталоги из списка. Отключение открывает произвольные shell-команды
+                (до 2000 символов) и любой путь на станции, включая запись и удаление.
+              </span>
+            </div>
+            <div class="setting-row__control">
+              <button
+                type="button"
+                class="switch"
+                :class="{ on: settings?.allowlistEnabled !== false }"
+                :disabled="saving || !settings"
+                aria-label="Переключить белые списки команд и путей"
+                @click="saveSetting(
+                  { allowlistEnabled: settings?.allowlistEnabled === false },
+                  settings?.allowlistEnabled === false
+                    ? 'Белые списки включены'
+                    : 'Белые списки отключены: произвольные команды и пути разрешены',
+                )"
+              />
+            </div>
+          </div>
           <div class="kv">
             <div class="kv-row"><span class="kv-key">Токен задан</span><span class="kv-value">{{ settings?.lanTokenSet ? 'да' : 'нет' }}</span></div>
             <div class="kv-row"><span class="kv-key">WebSocket</span><span class="kv-value">{{ store.wsState }}</span></div>
@@ -1164,7 +1184,7 @@ onMounted(() => {
           <div class="alert alert--warn mt-12">
             <Info :size="15" />
             <div>
-              Не публикуйте root-доступ, SSH или ADB в открытый интернет. Во внешнюю сеть уходят
+              Не публикуйте root-доступ или SSH в открытый интернет. Во внешнюю сеть уходят
               только запрос к вашему ИИ-серверу и проверка релизов на GitHub.
             </div>
           </div>
@@ -1207,9 +1227,11 @@ onMounted(() => {
 
     <ConfirmDialog
       :open="updateConfirm"
-      title="Установить обновление?"
-      :message="`Панель обновится до ${updateStore.info?.latestVersion ?? ''} и перезапустится. Файлы в data/ сохранятся. Архив будет проверен по SHA-256.`"
-      confirm-label="Скачать и установить"
+      :title="updateIsApk ? 'Обновить приложение?' : 'Установить обновление?'"
+      :message="updateIsApk
+        ? `APK версии ${updateStore.info?.latestVersion ?? ''} будет скачан, проверен по SHA-256 и передан системному установщику Android. Данные панели сохранятся.`
+        : `Панель обновится до ${updateStore.info?.latestVersion ?? ''} и перезапустится. Файлы в data/ сохранятся. Архив будет проверен по SHA-256.`"
+      :confirm-label="updateIsApk ? 'Скачать APK и установить' : 'Скачать и установить'"
       :danger="false"
       :busy="updateStore.installing"
       @confirm="applyUpdate"
@@ -1219,3 +1241,137 @@ onMounted(() => {
     </ConfirmDialog>
   </div>
 </template>
+
+<style scoped>
+.phone-token {
+  min-width: 118px;
+  text-align: center;
+}
+
+.phone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.phone-actions .spacer {
+  flex: 1 1 auto;
+}
+
+.phone-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.phone-grid--qr {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+
+.phone-addresses {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.phone-address {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.phone-address--active {
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface-2));
+}
+
+.phone-address__iface {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.phone-address__url {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.phone-address__url:hover {
+  text-decoration: underline;
+}
+
+.phone-qr {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.phone-qr img {
+  width: 132px;
+  height: 132px;
+  flex: none;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #fff;
+  padding: 6px;
+}
+
+.phone-qr__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  max-width: 230px;
+}
+
+.phone-footnote {
+  margin: 8px 2px 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.phone-help {
+  margin-top: 10px;
+  border: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  background: var(--surface-2);
+}
+
+.phone-help__body {
+  display: grid;
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .phone-grid--qr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .phone-qr img {
+    width: 112px;
+    height: 112px;
+  }
+}
+</style>

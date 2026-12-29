@@ -651,11 +651,11 @@ watch(
         </article>
 
         <article class="card card--flush ov-8">
-          <div class="card-head" style="padding: 18px 20px 0; margin-bottom: 10px">
+          <div class="card-head" style="padding: 14px 18px 0; margin-bottom: 8px">
             <div class="card-title"><Activity :size="15" /> Последние события</div>
             <RouterLink to="/events" class="btn btn--ghost btn--sm">Все события</RouterLink>
           </div>
-          <div v-if="store.warnings.length" class="alert alert--warn" style="margin: 0 20px 10px">
+          <div v-if="store.warnings.length" class="alert alert--warn" style="margin: 0 18px 8px">
             <AlertTriangle :size="15" />
             <div>{{ store.warnings[0] }}</div>
           </div>
@@ -681,7 +681,7 @@ watch(
             </div>
             <RouterLink to="/backups" class="btn btn--ghost btn--sm">Открыть</RouterLink>
           </div>
-          <div v-if="lastBackups.length" class="list" style="margin: 0 -20px -18px">
+          <div v-if="lastBackups.length" class="list" style="margin: 0 -18px -16px">
             <div v-for="backup in lastBackups" :key="backup.id" class="list-row">
               <span class="event-level event-level--info"><Archive :size="13" /></span>
               <div class="list-main">
@@ -749,8 +749,8 @@ watch(
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 18px;
-  padding: 8px 14px;
+  gap: 4px 14px;
+  padding: 6px 12px;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--surface-2);
@@ -779,7 +779,7 @@ watch(
 .ov {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 14px;
+  gap: 12px;
   /* Карточки остаются по высоте содержимого: растянутая карточка с пустым низом — это то самое
      «пустое место», на которое жаловался обзор. */
   align-items: start;
@@ -803,9 +803,9 @@ watch(
 
 .volume-card {
   display: grid;
-  grid-template-columns: minmax(0, 232px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 210px) minmax(0, 1fr);
   align-items: center;
-  gap: 10px 28px;
+  gap: 8px 20px;
 }
 
 .volume-card .card-head {
@@ -813,14 +813,14 @@ watch(
 }
 
 .volume-card__control :deep(.volume) {
-  gap: 14px;
+  gap: 10px;
 }
 
 .wifi-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px 28px;
+  gap: 10px 20px;
 }
 
 .wifi-card__ssid {
@@ -852,7 +852,7 @@ watch(
 }
 
 .quick-card {
-  padding: 6px 8px;
+  padding: 4px 6px;
 }
 
 .quick-list {
@@ -863,9 +863,9 @@ watch(
 .quick-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 7px 10px;
   border: 0;
   border-radius: 14px;
   background: transparent;
@@ -887,8 +887,8 @@ watch(
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
   border-radius: 11px;
   background: color-mix(in srgb, var(--primary) 12%, transparent);

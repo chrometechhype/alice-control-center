@@ -1,10 +1,15 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { getSettings } from '../config.ts';
 import { ACTION_READY_WAIT_MS, connectionManager } from '../connection.ts';
 import { AccError } from '../errors.ts';
 import { eventLog } from '../events.ts';
 import { asyncRoute, sendOk } from '../http.ts';
-import { commandPreview, isAllowlistedCommand } from '../security/commands.ts';
+import {
+  MAX_COMMAND_LENGTH,
+  commandPreview,
+  isAllowlistedCommand,
+} from '../security/commands.ts';
 
 export const terminalRouter = Router();
 
@@ -62,12 +67,18 @@ const PRESETS: Array<{ group: string; items: Array<{ label: string; command: str
 terminalRouter.get(
   '/commands',
   asyncRoute(async (_req, res) => {
+    const allowlistEnabled = getSettings().allowlistEnabled;
     sendOk(res, {
       presets: PRESETS,
+      allowlistEnabled,
       policy: {
-        rawCommands: false,
-        note: 'Разрешены только команды из белого списка. Произвольная shell-строка не передаётся.',
-        blocked: ['перенаправление вывода', 'пайпы', 'подстановки', 'составные команды', 'запись на устройство'],
+        rawCommands: !allowlistEnabled,
+        note: allowlistEnabled
+          ? 'Разрешены только команды из белого списка. Произвольная shell-строка не передаётся.'
+          : 'Белый список отключён в настройках: команда выполняется на станции как есть.',
+        blocked: allowlistEnabled
+          ? ['перенаправление вывода', 'пайпы', 'подстановки', 'составные команды', 'запись на устройство']
+          : [],
       },
     });
   }),
@@ -77,11 +88,12 @@ terminalRouter.post(
   '/exec',
   asyncRoute(async (req, res) => {
     const parsed = z
-      .object({ command: z.string().min(1).max(300) })
+      .object({ command: z.string().min(1).max(MAX_COMMAND_LENGTH) })
       .safeParse(req.body);
     if (!parsed.success) throw new AccError('BAD_REQUEST', 'Команда не передана', 400);
     const command = parsed.data.command.trim();
-    if (!isAllowlistedCommand(command)) {
+    const allowlistEnabled = getSettings().allowlistEnabled;
+    if (!isAllowlistedCommand(command, allowlistEnabled)) {
       eventLog.append({
         level: 'warn',
         module: 'terminal',
@@ -91,7 +103,9 @@ terminalRouter.post(
       });
       throw new AccError(
         'COMMAND_NOT_ALLOWED',
-        'Команда не входит в белый список. Произвольные команды не выполняются.',
+        allowlistEnabled
+          ? 'Команда не входит в белый список. Произвольные команды не выполняются.'
+          : 'Команда пустая или слишком длинная.',
         403,
       );
     }

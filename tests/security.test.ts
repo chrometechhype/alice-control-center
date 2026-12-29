@@ -130,3 +130,22 @@ describe('isAllowlistedCommand', () => {
     expect(isAllowlistedCommand(`uptime ${'x'.repeat(400)}`)).toBe(false);
   });
 });
+
+describe('disabled allowlists', () => {
+  it('lets commands through up to the hard length cap', () => {
+    expect(isAllowlistedCommand('rm -rf /data/opt && reboot', false)).toBe(true);
+    expect(isAllowlistedCommand('x'.repeat(2000), false)).toBe(true);
+    expect(isAllowlistedCommand('x'.repeat(2001), false)).toBe(false);
+    expect(isAllowlistedCommand('   ', false)).toBe(false);
+    expect(isAllowlistedCommand('reboot')).toBe(false);
+  });
+
+  it('browses and writes anywhere without traversal when the path allowlist is off', () => {
+    expect(assertReadablePath('/etc/passwd', false)).toBe('/etc/passwd');
+    expect(assertReadablePath('/', false)).toBe('/');
+    expect(assertWritablePath('/etc/hosts', false)).toBe('/etc/hosts');
+    expectCode(() => assertReadablePath('/etc/../root/x', false), 'BAD_PATH');
+    expectCode(() => assertWritablePath('/etc/../root/x', false), 'BAD_PATH');
+    expectCode(() => assertReadablePath('relative', false), 'BAD_PATH');
+  });
+});

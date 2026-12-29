@@ -16,7 +16,7 @@ import EmptyState from '@/components/EmptyState.vue';
 import OfflineState from '@/components/OfflineState.vue';
 import { api, errorMessage } from '@/lib/api';
 import { formatDuration, formatTime } from '@/lib/format';
-import { everConnected, isConnected, pushToast } from '@/lib/store';
+import { everConnected, isConnected, pushToast, store } from '@/lib/store';
 
 interface CommandPreset {
   group: string;
@@ -27,6 +27,12 @@ interface TerminalPolicy {
   rawCommands: boolean;
   note: string;
   blocked: string[];
+}
+
+interface CommandsPayload {
+  presets: CommandPreset[];
+  allowlistEnabled?: boolean;
+  policy: TerminalPolicy;
 }
 
 interface ExecResult {
@@ -42,6 +48,7 @@ interface ExecResult {
 
 const presets = ref<CommandPreset[]>([]);
 const policy = ref<TerminalPolicy | null>(null);
+const policyAllowlist = ref(true);
 const loading = ref(false);
 const running = ref(false);
 const error = ref('');
@@ -50,6 +57,10 @@ const group = ref('all');
 const command = ref('');
 const history = ref<ExecResult[]>([]);
 
+const allowlistEnabled = computed(
+  () => policyAllowlist.value && store.settings?.allowlistEnabled !== false,
+);
+const maxCommandLength = computed(() => (allowlistEnabled.value ? 300 : 2000));
 const groups = computed(() => presets.value.map((preset) => preset.group));
 const allCommands = computed(() => presets.value.flatMap((preset) => preset.items));
 const visibleGroups = computed(() => {
@@ -72,9 +83,10 @@ async function load(): Promise<void> {
   loading.value = true;
   error.value = '';
   try {
-    const result = await api.get<{ presets: CommandPreset[]; policy: TerminalPolicy }>('/terminal/commands');
+    const result = await api.get<CommandsPayload>('/terminal/commands');
     presets.value = result.presets;
     policy.value = result.policy;
+    policyAllowlist.value = result.allowlistEnabled !== false;
     if (!command.value && result.presets[0]?.items[0]) {
       command.value = result.presets[0].items[0].command;
     }
@@ -126,9 +138,13 @@ onMounted(() => {
     <div class="page-head">
       <div>
         <h1>Терминал</h1>
-        <p>
+        <p v-if="allowlistEnabled">
           Только команды из белого списка backend. Произвольная shell-строка, пайпы и
           перенаправления не передаются на устройство.
+        </p>
+        <p v-else>
+          Белый список отключён в настройках: команда уходит на станцию как есть, включая пайпы
+          и перенаправления. Полный доступ к shell станции.
         </p>
       </div>
     </div>
@@ -157,15 +173,17 @@ onMounted(() => {
           <article class="card">
             <div class="card-head">
               <div class="card-title"><SquareTerminal :size="15" /> Команда</div>
-              <span class="pill pill--muted mono">allowlist</span>
+              <span class="pill mono" :class="allowlistEnabled ? 'pill--muted' : 'pill--warn'">
+                {{ allowlistEnabled ? 'allowlist' : 'без белого списка' }}
+              </span>
             </div>
             <div class="row" style="gap: 8px">
               <input
                 v-model="command"
                 class="input mono"
-                list="terminal-commands"
-                maxlength="300"
-                placeholder="Введите команду из списка…"
+                :list="allowlistEnabled ? 'terminal-commands' : undefined"
+                :maxlength="maxCommandLength"
+                :placeholder="allowlistEnabled ? 'Введите команду из списка…' : 'Любая команда для станции, например uptime && free -m'"
                 :disabled="running"
                 @keydown.enter="run()"
               />
@@ -179,7 +197,14 @@ onMounted(() => {
               <option v-for="item in allCommands" :key="item.command" :value="item.command">{{ item.label }}</option>
             </datalist>
             <div class="field-hint mt-8">
-              Команда должна точно совпадать с элементом белого списка. Иначе backend вернёт 403 и запишет событие в журнал.
+              <template v-if="allowlistEnabled">
+                Команда должна точно совпадать с элементом белого списка. Иначе backend вернёт 403 и запишет событие в журнал.
+              </template>
+              <template v-else>
+                Белый список выключен: строка не сверяется со списком, ограничение только по длине
+                ({{ maxCommandLength }} символов).
+                <RouterLink to="/settings">Включить обратно в настройках</RouterLink>.
+              </template>
             </div>
           </article>
 
@@ -279,10 +304,11 @@ onMounted(() => {
           <article class="card card--soft">
             <div class="card-title"><Info :size="15" /> Безопасность</div>
             <ul class="check-list mt-12">
-              <li><Check :size="14" /><span>Команда проверяется по белому списку до запуска.</span></li>
+              <li v-if="allowlistEnabled"><Check :size="14" /><span>Команда проверяется по белому списку до запуска.</span></li>
+              <li v-else><AlertTriangle :size="14" /><span>Белый список отключён — выполняется любая команда до {{ maxCommandLength }} символов.</span></li>
               <li><Check :size="14" /><span>Таймаут — 20 секунд, вывод ограничен 300 КБ.</span></li>
               <li><Check :size="14" /><span>Каждый запуск попадает в Event Center.</span></li>
-              <li><Info :size="14" /><span>Сырые root-команды через HTTP не выполняются.</span></li>
+              <li v-if="allowlistEnabled"><Info :size="14" /><span>Сырые root-команды через HTTP не выполняются.</span></li>
             </ul>
           </article>
         </aside>

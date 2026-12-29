@@ -1,8 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { ToolCheck } from '../shared/types.ts';
-import { parseAdbDevices, type AdbDevice } from './parse.ts';
-import { localToolPath, toolCatalog, toolJobs, type ToolJob } from './tools.ts';
+import { ffmpegAssetUrl, localToolPath, sshInstallPlan, toolCatalog, toolJobs, type ToolJob } from './tools.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -26,7 +25,7 @@ async function run(
 
 async function whichTool(name: string): Promise<string | null> {
   // A copy the panel installed itself wins over PATH: the system one may be missing, ancient or
-  // broken, and that is exactly why the person pressed «Скачать» in the first place.
+  // broken, and that is exactly why the person pressed «Установить» in the first place.
   const own = localToolPath(name);
   if (own) return own;
   const result =
@@ -39,42 +38,14 @@ async function whichTool(name: string): Promise<string | null> {
 
 export interface HostToolsResult {
   tools: ToolCheck[];
-  adbDevices: AdbDevice[];
-  adbError?: string;
   /** Everything the panel knows how to fetch, whether or not it is missing right now. */
   catalog: ReturnType<typeof toolCatalog>;
-  /** Downloads currently running or just finished, so the panel can show progress. */
+  /** Downloads or package installs currently running or just finished, so the panel can show progress. */
   jobs: ToolJob[];
 }
 
 export async function checkHostTools(): Promise<HostToolsResult> {
   const tools: ToolCheck[] = [];
-  const adbPath = await whichTool('adb');
-  let adbDevices: AdbDevice[] = [];
-  let adbError: string | undefined;
-
-  if (adbPath) {
-    const version = await run(adbPath, ['version']);
-    const firstLine = version.stdout.split('\n').map((line) => line.trim()).find(Boolean);
-    tools.push({
-      name: 'ADB',
-      available: version.ok,
-      version: firstLine ?? version.stderr.split('\n')[0],
-      path: adbPath,
-    });
-    const devices = await run(adbPath, ['devices', '-l']);
-    if (devices.ok) {
-      adbDevices = parseAdbDevices(devices.stdout);
-    } else {
-      adbError = devices.stderr || 'adb devices не выполнился';
-    }
-  } else {
-    tools.push({
-      name: 'ADB',
-      available: false,
-      note: 'Не найден в PATH. Для SSH-подключения не требуется.',
-    });
-  }
 
   const sshPath = await whichTool('ssh');
   if (sshPath) {
@@ -114,13 +85,24 @@ export async function checkHostTools(): Promise<HostToolsResult> {
     path: process.execPath,
   });
 
+  const sshPlan = sshInstallPlan();
+  const canInstallSsh = sshPlan.kind !== 'unsupported';
+  const canInstallFfmpeg = ffmpegAssetUrl() !== null;
+
   for (const tool of tools) {
-    const key = tool.name === 'ADB' ? 'adb' : tool.name === 'ffmpeg' ? 'ffmpeg' : tool.name === 'OpenSSH' ? 'ssh' : null;
+    const key = tool.name === 'ffmpeg' ? 'ffmpeg' : tool.name === 'OpenSSH' ? 'ssh' : null;
     if (!key) continue;
     const own = localToolPath(key);
-    tool.canInstall = true;
+    tool.canInstall = key === 'ssh' ? canInstallSsh : canInstallFfmpeg;
     tool.local = Boolean(own && tool.path === own);
+    if (!tool.available && key === 'ssh' && sshPlan.kind === 'package') {
+      tool.note = `${tool.note}. Панель поставит пакет через ${sshPlan.candidates.join(' / ')}.`;
+    } else if (!tool.available && key === 'ssh' && sshPlan.kind === 'unsupported') {
+      tool.note = `${tool.note}. ${sshPlan.reason}`;
+    } else if (!tool.available && key === 'ffmpeg' && !canInstallFfmpeg) {
+      tool.note = `${tool.note}. Нет готовой сборки для ${process.platform}-${process.arch}.`;
+    }
   }
 
-  return { tools, adbDevices, adbError, catalog: toolCatalog(), jobs: toolJobs() };
+  return { tools, catalog: toolCatalog(), jobs: toolJobs() };
 }

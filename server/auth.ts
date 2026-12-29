@@ -89,9 +89,14 @@ export function createSessionValue(): string {
   return `${payload}.${sign(payload)}`;
 }
 
-function verifySessionValue(value: string | undefined): boolean {
+export function verifySessionValue(value: string | undefined): boolean {
   if (!value) return false;
-  const [payload, signature] = value.split('.');
+  // Cookie structure is expires.epoch.signature: the payload itself contains one dot, so split at
+  // the last separator or every remote cookie session fails verification.
+  const lastDot = value.lastIndexOf('.');
+  if (lastDot <= 0 || lastDot === value.length - 1) return false;
+  const payload = value.slice(0, lastDot);
+  const signature = value.slice(lastDot + 1);
   if (!payload || !signature) return false;
   const expectedBytes = Buffer.from(sign(payload));
   const actualBytes = Buffer.from(signature);

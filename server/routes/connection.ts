@@ -104,7 +104,7 @@ connectionRouter.get(
   }),
 );
 
-/** ffmpeg and adb are host tools; asking a Windows user to edit PATH is a dead end. */
+/** ffmpeg and ssh are host tools; asking a user to edit PATH by hand is a dead end. */
 connectionRouter.post(
   '/tools/install',
   asyncRoute(async (req, res) => {

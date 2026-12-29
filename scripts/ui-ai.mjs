@@ -104,7 +104,7 @@ await evaluate(`(async () => {
   };
   m.store.capabilities = {
     system: { available: true }, sftp: off, sounds: off, led, logs: off,
-    fastfetch: off, yam: off, adb: off, thermal: off, sensors: off, audio: off, framebuffer: off, yse: off,
+    fastfetch: off, yam: off, thermal: off, sensors: off, audio: off, framebuffer: off, yse: off,
   };
   m.store.metrics = [];
   return true;

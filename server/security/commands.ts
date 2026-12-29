@@ -33,9 +33,14 @@ const ALLOWED_COMMANDS: RegExp[] = [
 
 const SHELL_META = /[;&|><`$()\n\r]/;
 
-export function isAllowlistedCommand(command: string): boolean {
+export const MAX_COMMAND_LENGTH = 2000;
+export const MAX_ALLOWLISTED_COMMAND_LENGTH = 300;
+
+export function isAllowlistedCommand(command: string, allowlistEnabled = true): boolean {
   const trimmed = command.trim();
-  if (!trimmed || trimmed.length > 300) return false;
+  if (!trimmed) return false;
+  if (!allowlistEnabled) return trimmed.length <= MAX_COMMAND_LENGTH;
+  if (trimmed.length > MAX_ALLOWLISTED_COMMAND_LENGTH) return false;
   if (SHELL_META.test(trimmed)) return false;
   return ALLOWED_COMMANDS.some((pattern) => pattern.test(trimmed));
 }

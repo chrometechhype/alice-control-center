@@ -8,7 +8,8 @@ const props = withDefaults(
 );
 
 const github = 'https://github.com/chrometechhype/alice-control-center';
-const telegram = 'https://t.me/myloveiskeri';
+const telegram = 'https://t.me/mirrorvor';
+const telegramChannel = 'https://t.me/mirrorvorhype';
 </script>
 
 <template>
@@ -33,8 +34,8 @@ const telegram = 'https://t.me/myloveiskeri';
       target="_blank"
       rel="noopener noreferrer"
       class="social-link"
-      title="Автор в Telegram: @myloveiskeri"
-      aria-label="Telegram"
+      title="Автор в Telegram: @mirrorvor"
+      aria-label="Telegram @mirrorvor"
     >
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
         <path
@@ -42,6 +43,21 @@ const telegram = 'https://t.me/myloveiskeri';
         />
       </svg>
       <span v-if="labels">Telegram</span>
+    </a>
+    <a
+      :href="telegramChannel"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="social-link"
+      title="ТГК @mirrorvorhype"
+      aria-label="Telegram канал @mirrorvorhype"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+        <path
+          d="M21.94 4.3a1.5 1.5 0 0 0-1.53-.25L3.06 11.2c-1.4.54-1.38 1.33-.23 1.69l4.63 1.44 1.78 5.46c.2.57.37.79.73.79.35 0 .5-.16.7-.35l2.27-2.2 4.72 3.48c.87.48 1.5.23 1.72-.8l3.1-14.55a1.1 1.1 0 0 0-.54-1.86ZM9.05 14.55l10.1-6.36c.5-.3.96-.14.58.2l-8.67 7.82-.34 3.56-1.67-5.22Z"
+        />
+      </svg>
+      <span v-if="labels">ТГК</span>
     </a>
   </div>
 </template>

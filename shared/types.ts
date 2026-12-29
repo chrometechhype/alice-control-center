@@ -123,10 +123,6 @@ export interface YamCapabilityDetails {
   port?: number;
 }
 
-export interface AdbCapabilityDetails {
-  network?: boolean;
-}
-
 export interface ThermalCapabilityDetails {
   zones?: string[];
   currentTempC?: number | null;
@@ -163,7 +159,6 @@ export interface Capabilities {
   logs: Capability & { details?: LogsCapabilityDetails };
   fastfetch: Capability & { details?: FastfetchCapabilityDetails };
   yam: Capability & { details?: YamCapabilityDetails };
-  adb: Capability & { details?: AdbCapabilityDetails };
   thermal: Capability & { details?: ThermalCapabilityDetails };
   sensors: Capability & { details?: SensorsCapabilityDetails };
   audio: Capability & { details?: AudioCapabilityDetails };
@@ -245,6 +240,8 @@ export interface AppSettings {
   pollIntervalMs: number;
   lanAccess: boolean;
   autoConnect: boolean;
+  /** When false, terminal commands and file paths are not restricted by the built-in allowlists. */
+  allowlistEnabled: boolean;
 }
 
 export type ThemeMode = 'dark' | 'light' | 'system';
@@ -254,6 +251,7 @@ export interface PublicSettings {
   pollIntervalMs: number;
   lanAccess: boolean;
   autoConnect: boolean;
+  allowlistEnabled: boolean;
   lanAddresses: string[];
   lanTokenSet: boolean;
   /** The panel running as a phone app has no computer behind it: no host tools, no browser to warn about. */
@@ -416,7 +414,12 @@ export type WifiSecurity = 'open' | 'wep' | 'wpa' | 'wpa2' | 'wpa3' | 'enterpris
 /** One `network={…}` block of the station's wpa_supplicant.conf. */
 export interface WifiConfigNetwork {
   id: string;
+  /** Live wpa_supplicant network id from `wpa_cli list_networks`, null when the file has no live entry. */
+  networkId: number | null;
   ssid: string;
+  /** Live BSSID from wpa_cli (`any` means none pinned). */
+  bssid: string | null;
+  current: boolean;
   /** The stored password as written in the file — shown only inside the panel. */
   psk: string | null;
   keyMgmt: string | null;
@@ -706,6 +709,8 @@ export interface UpdateInfo {
   latestVersion: string | null;
   updateAvailable: boolean;
   canInstall: boolean;
+  /** Desktop installs the ZIP and restarts; the phone app downloads a fresh APK and hands it to Android. */
+  installKind?: 'zip' | 'apk';
   reason?: string;
   repo: string;
   releaseUrl: string | null;
@@ -719,9 +724,13 @@ export interface UpdateInfo {
 }
 
 export interface UpdateInstallResult {
-  status: 'scheduled';
+  /** `scheduled` — desktop archive is staged and the backend is restarting; `ready` — APK is on disk. */
+  status: 'scheduled' | 'ready';
   version: string;
   message: string;
+  /** Phone only: absolute path of the verified APK the native installer should open. */
+  path?: string;
+  sha256?: string;
 }
 
 /** Public GitHub numbers for the repository owner: how many archives were downloaded. */
