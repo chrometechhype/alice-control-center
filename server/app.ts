@@ -33,6 +33,11 @@ import { timersRouter } from './routes/timers.ts';
 import { scenesRouter } from './routes/scenes.ts';
 import { currentVersion } from './update.ts';
 import {
+  globalPresenceEvents,
+  globalViewers,
+  notifyLocalViewersChanged,
+} from './globalPresence.ts';
+import {
   sanitizeClientId,
   sanitizeNick,
   trackViewer,
@@ -269,7 +274,11 @@ export function createApp(): AppBundle {
     if (!ownerMode()) return;
     broadcast({
       type: 'viewers',
-      data: { viewers: viewerCount(), viewersList: viewerIdentities() },
+      data: {
+        viewers: viewerCount(),
+        viewersList: viewerIdentities(),
+        globalViewers: globalViewers(),
+      },
     });
   };
 
@@ -278,7 +287,10 @@ export function createApp(): AppBundle {
     const params = new URL(req.url ?? '/ws', 'http://local').searchParams;
     const nick = sanitizeNick(params.get('nick'));
     const client = sanitizeClientId(params.get('client'));
-    trackViewer(ws, req.socket.remoteAddress, nick, client, broadcastViewers);
+    trackViewer(ws, req.socket.remoteAddress, nick, client, () => {
+      broadcastViewers();
+      notifyLocalViewersChanged();
+    });
     const socket = ws as WebSocket & { isAlive?: boolean };
     socket.isAlive = true;
     socket.on('pong', () => {
@@ -323,6 +335,7 @@ export function createApp(): AppBundle {
     timerEvents.on('state', (state: unknown) => broadcast({ type: 'timers', data: state }));
     timerEvents.on('fired', (item: unknown) => broadcast({ type: 'reminder', data: item }));
     timerEvents.on('sleep-done', (item: unknown) => broadcast({ type: 'sleep-done', data: item }));
+    globalPresenceEvents.on('change', () => broadcastViewers());
   }
 
   return { app, server, wss, broadcast };

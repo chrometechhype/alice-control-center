@@ -748,6 +748,18 @@ export interface RepoInsights {
   refreshError?: string;
 }
 
+/**
+ * Зритель в глобальной админ-строке: локальные записи несут адрес этого сервера, удалённые —
+ * только ник и обезличенный id, без IP и clientId.
+ */
+export interface GlobalViewer {
+  id: string;
+  nick: string | null;
+  local: boolean;
+  /** Только для local: loopback или адрес, как его видит этот сервер. */
+  address?: string;
+}
+
 /** One compact answer for the owner's admin status bar. */
 export interface AdminBarStatus {
   downloadsTotal: number;
@@ -758,6 +770,8 @@ export interface AdminBarStatus {
   viewers: number;
   /** Их ники с экрана входа и адреса, как их видит этот сервер; ник может отсутствовать. */
   viewersList: Array<{ nick: string | null; address: string }>;
+  /** Все зрители: локальные плюс телефоны и другие копии панели из presence-relay. */
+  globalViewers: GlobalViewer[];
   /** How long this panel process has been running. */
   uptimeSec: number;
   checkedAt: number;

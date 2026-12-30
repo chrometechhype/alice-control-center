@@ -1,17 +1,20 @@
 import type { WebSocket } from 'ws';
 
 /**
- * Кто прямо сейчас держит панель открытой на этом сервере. Счёт живёт только здесь: считаются
- * открытые WebSocket-соединения панели по идентификатору браузерного профиля (или адресу
- * устройства, если старый клиент его не прислал) и нику, выбранному на экране входа, без истории,
- * и никуда не отправляются. Две вкладки одного профиля — одно устройство; два профиля на одном
- * компьютере и два устройства за одним NAT — разные зрители.
+ * Кто прямо сейчас держит панель открытой на этом сервере: открытые WebSocket-соединения панели
+ * по идентификатору браузерного профиля (или адресу устройства, если старый клиент его не
+ * прислал) и нику, выбранному на экране входа. Сам список остаётся локальным; для глобальной
+ * админ-строки наружу уходят только ник и необратимый хэш ключа (см. globalPresence.ts).
+ * Две вкладки одного профиля — одно устройство; два профиля на одном компьютере и два устройства
+ * за одним NAT — разные зрители.
  */
-interface Viewer {
+export interface ViewerRosterEntry {
   key: string;
   address: string;
   nick: string | null;
 }
+
+interface Viewer extends ViewerRosterEntry {}
 
 const connections = new Map<WebSocket, Viewer>();
 
@@ -78,7 +81,7 @@ export function viewerCount(): number {
   return new Set([...connections.values()].map((viewer) => viewer.key)).size;
 }
 
-export function viewerIdentities(): Array<{ nick: string | null; address: string }> {
+export function viewerRoster(): ViewerRosterEntry[] {
   const byKey = new Map<string, Viewer>();
   for (const viewer of connections.values()) {
     const existing = byKey.get(viewer.key);
@@ -86,6 +89,15 @@ export function viewerIdentities(): Array<{ nick: string | null; address: string
     if (!existing || viewer.nick) byKey.set(viewer.key, viewer);
   }
   return [...byKey.values()]
-    .map((viewer) => ({ address: viewer.address, nick: viewer.nick }))
-    .sort((a, b) => a.address.localeCompare(b.address) || (a.nick ?? '').localeCompare(b.nick ?? ''));
+    .map((viewer) => ({ key: viewer.key, address: viewer.address, nick: viewer.nick }))
+    .sort(
+      (a, b) =>
+        a.address.localeCompare(b.address) ||
+        (a.nick ?? '').localeCompare(b.nick ?? '') ||
+        a.key.localeCompare(b.key),
+    );
+}
+
+export function viewerIdentities(): Array<{ nick: string | null; address: string }> {
+  return viewerRoster().map((viewer) => ({ address: viewer.address, nick: viewer.nick }));
 }

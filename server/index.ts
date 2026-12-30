@@ -7,6 +7,7 @@ import { setShutdownHandler } from './lifecycle.ts';
 import { setListener, listenerInfo, rebindListener, startListening, stopListening } from './listener.ts';
 import { migrateLegacyDataOnStartup } from './migrate.ts';
 import { startPresence } from './presence.ts';
+import { startGlobalPresence, stopGlobalPresence } from './globalPresence.ts';
 import { initTimers, stopTimers } from './timers.ts';
 import { startWifiGuard, stopWifiGuard } from './wifiGuard.ts';
 
@@ -32,6 +33,7 @@ initTimers();
 startWifiGuard();
 
 const { server } = createApp();
+startGlobalPresence();
 const port = Number(process.env.ACC_PORT ?? 8722);
 const settings = getSettings();
 
@@ -68,7 +70,7 @@ const shutdown = () => {
   stopTimers();
   stopWifiGuard();
   connectionManager.dispose();
-  void stopListening().finally(() => process.exit(0));
+  void Promise.allSettled([stopGlobalPresence(), stopListening()]).finally(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();
 };
 

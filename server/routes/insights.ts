@@ -3,6 +3,7 @@ import { asyncRoute, sendError, sendOk } from '../http.ts';
 import { ownerMode } from '../config.ts';
 import { repoInsights } from '../insights.ts';
 import { onlineCount, PRESENCE_SPAN_MS, sendHeartbeat } from '../presence.ts';
+import { globalViewers } from '../globalPresence.ts';
 import { viewerIdentities, viewerCount } from '../viewers.ts';
 
 export const insightsRouter = Router();
@@ -66,6 +67,7 @@ insightsRouter.get(
       online: await onlineCount(),
       viewers: viewerCount(),
       viewersList: viewerIdentities(),
+      globalViewers: globalViewers(),
       uptimeSec: Math.round(process.uptime()),
       checkedAt: insights.checkedAt,
       windowSec: PRESENCE_SPAN_MS / 1000,

@@ -9,6 +9,7 @@ import type {
   ConnectionSnapshot,
   ConnectionStatus,
   DeviceInfo,
+  GlobalViewer,
   MetricsSample,
   NowPlayingStatus,
   PublicSettings,
@@ -49,6 +50,7 @@ export const store = reactive({
   insights: null as RepoInsights | null,
   presence: { online: null as number | null, viewers: null as number | null, windowSec: 600 },
   viewersList: [] as Array<{ nick: string | null; address: string }>,
+  globalViewersList: [] as GlobalViewer[],
   wsState: 'offline' as 'offline' | 'connecting' | 'online',
   nowPlaying: null as NowPlayingStatus | null,
   timers: null as TimerState | null,
@@ -435,8 +437,10 @@ function handleWsMessage(raw: string): void {
       const payload = message.data as {
         viewers?: number;
         viewersList?: Array<{ nick: string | null; address: string }>;
+        globalViewers?: GlobalViewer[];
       };
       if (Array.isArray(payload?.viewersList)) store.viewersList = payload.viewersList;
+      if (Array.isArray(payload?.globalViewers)) store.globalViewersList = payload.globalViewers;
       if (typeof payload?.viewers === 'number') store.presence.viewers = payload.viewers;
       break;
     }
@@ -661,6 +665,8 @@ export async function logout(): Promise<void> {
   store.settings = null;
   store.backups = [];
   store.events = [];
+  store.viewersList = [];
+  store.globalViewersList = [];
   store.timers = null;
   store.nowPlaying = null;
   store.auth = { ...store.auth, authenticated: false };

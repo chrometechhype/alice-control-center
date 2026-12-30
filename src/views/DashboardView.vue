@@ -35,7 +35,7 @@ import {
   X,
   Zap,
 } from '@lucide/vue';
-import type { AdminBarStatus, WifiStatus } from '@shared/types';
+import type { AdminBarStatus, GlobalViewer, WifiStatus } from '@shared/types';
 import Sparkline from '@/components/Sparkline.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
@@ -242,19 +242,36 @@ const ownerStrip = ref<AdminBarStatus | null>(null);
 
 async function loadOwnerStrip(): Promise<void> {
   try {
-    ownerStrip.value = await api.get<AdminBarStatus>('/insights/admin-bar', 10_000);
+    const strip = await api.get<AdminBarStatus>('/insights/admin-bar', 10_000);
+    ownerStrip.value = strip;
+    if (Array.isArray(strip.viewersList)) store.viewersList = strip.viewersList;
+    if (Array.isArray(strip.globalViewers)) store.globalViewersList = strip.globalViewers;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) ownerStrip.value = null;
   }
 }
 
-const ownerViewers = computed(() =>
-  store.viewersList.length ? store.viewersList : ownerStrip.value?.viewersList ?? [],
-);
+const ownerViewers = computed<GlobalViewer[]>(() => {
+  if (store.globalViewersList.length) return store.globalViewersList;
+  const fromStrip = ownerStrip.value?.globalViewers;
+  if (fromStrip?.length) return fromStrip;
+  // Старый backend без globalViewers: показываем хотя бы локальный список.
+  const local = store.viewersList.length ? store.viewersList : ownerStrip.value?.viewersList ?? [];
+  return local.map((viewer) => ({
+    id: `${viewer.address}:${viewer.nick ?? ''}`,
+    nick: viewer.nick,
+    local: true,
+    address: viewer.address,
+  }));
+});
 
 const ownerWho = computed(() =>
   ownerViewers.value
-    .map((viewer) => viewer.nick ?? (viewer.address === 'loopback' ? 'этот компьютер' : viewer.address))
+    .map((viewer) => {
+      if (viewer.nick) return viewer.nick;
+      if (!viewer.local) return 'без ника';
+      return viewer.address === 'loopback' ? 'этот компьютер' : viewer.address ?? 'этот сервер';
+    })
     .join(', '),
 );
 
@@ -360,7 +377,7 @@ watch(
       <span
         v-if="ownerViewers.length"
         class="owner-strip__item"
-        title="Кто открыл панель прямо сейчас: ники, введённые перед входом, или адреса устройств, как их видит этот сервер. Список живёт только здесь и никуда не отправляется. Виден только владельцу."
+        title="Кто открыл панель прямо сейчас: ники со всех запущенных копий панели (компьютер и телефоны), объединённые через presence-relay. Наружу уходят только ник и обезличенный хэш; IP и данные устройств не публикуются. Если relay недоступен, видны только зрители этого сервера."
       >
         <Users :size="15" />
         в панели:&nbsp;<strong>{{ ownerWho }}</strong>
