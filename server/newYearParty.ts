@@ -462,18 +462,29 @@ export const newYearPartyController = createNewYearPartyController({
 });
 
 let warmedYear: number | null = null;
+let warmRetryTimer: NodeJS.Timeout | null = null;
 
 /**
  * Греет WAV для текущего года сразу после старта backend: тогда первый раунд «Снежного тира»
- * запускает музыку мгновенно, а не ждёт конвертацию и заливку 17 МБ на станцию.
+ * запускает музыку мгновенно, а не ждёт конвертацию и заливку 17 МБ на станцию. Если станция
+ * ещё подключается или канал оборвался посреди заливки — повторяем раз в 5 секунд.
  */
 export function warmNewYearPartyTrack(): void {
   if (warmedYear != null || !ownerMode()) return;
   const year = newYearPartyStatus().year;
-  warmedYear = year;
-  void preparePartyTrackWithStation(year).catch(() => {
-    if (warmedYear === year) warmedYear = null;
-  });
+  void preparePartyTrackWithStation(year).then(
+    () => {
+      warmedYear = year;
+    },
+    () => {
+      if (warmRetryTimer) return;
+      warmRetryTimer = setTimeout(() => {
+        warmRetryTimer = null;
+        warmNewYearPartyTrack();
+      }, 5_000);
+      warmRetryTimer.unref?.();
+    },
+  );
 }
 
 export function startNewYearParty(): void {
@@ -483,6 +494,10 @@ export function startNewYearParty(): void {
 
 export function stopNewYearParty(): void {
   newYearPartyController.stop();
+  if (warmRetryTimer) {
+    clearTimeout(warmRetryTimer);
+    warmRetryTimer = null;
+  }
 }
 
 export function newYearPartyStatus(): NewYearPartyStatus {
