@@ -9,6 +9,8 @@ import { migrateLegacyDataOnStartup } from './migrate.ts';
 import { startPresence } from './presence.ts';
 import { startGlobalPresence, stopGlobalPresence } from './globalPresence.ts';
 import { initTimers, stopTimers } from './timers.ts';
+import { startNewYear, stopNewYear } from './newYear.ts';
+import { startNewYearParty, stopNewYearParty } from './newYearParty.ts';
 import { startWifiGuard, stopWifiGuard } from './wifiGuard.ts';
 
 // Must run before the journal, scenarios and timers load their files from dataDir.
@@ -30,6 +32,8 @@ if (migration.migrated) {
 initAutomation();
 startPresence();
 initTimers();
+startNewYear();
+startNewYearParty();
 startWifiGuard();
 
 const { server } = createApp();
@@ -67,6 +71,8 @@ let shuttingDown = false;
 const shutdown = () => {
   if (shuttingDown) return;
   shuttingDown = true;
+  stopNewYearParty();
+  stopNewYear();
   stopTimers();
   stopWifiGuard();
   connectionManager.dispose();

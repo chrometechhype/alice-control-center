@@ -11,6 +11,7 @@ import type {
   DeviceInfo,
   GlobalViewer,
   MetricsSample,
+  NewYearPartyStatus,
   NowPlayingStatus,
   PublicSettings,
   RepoInsights,
@@ -54,6 +55,9 @@ export const store = reactive({
   wsState: 'offline' as 'offline' | 'connecting' | 'online',
   nowPlaying: null as NowPlayingStatus | null,
   timers: null as TimerState | null,
+  newYearParty: null as NewYearPartyStatus | null,
+  /** Сдвиг часов backend относительно браузера: startsAt/endsAt живут по часам backend. */
+  newYearPartyOffsetMs: 0,
   theme: 'light' as 'light' | 'dark',
   themeMode: 'system' as ThemeMode,
   toasts: [] as ToastItem[],
@@ -67,6 +71,22 @@ export const store = reactive({
 });
 
 export const isConnected = computed(() => store.status.state === 'connected');
+
+/** Текущее время по часам backend — по нему синхронизируется окно новогодней вечеринки. */
+export function serverNowMs(): number {
+  return Date.now() + store.newYearPartyOffsetMs;
+}
+
+function applyNewYearParty(status: NewYearPartyStatus | null): void {
+  if (!status || typeof status !== 'object') {
+    store.newYearParty = null;
+    return;
+  }
+  if (typeof status.now === 'number' && Number.isFinite(status.now)) {
+    store.newYearPartyOffsetMs = status.now - Date.now();
+  }
+  store.newYearParty = status;
+}
 /**
  * The column interrupts its own SSH transport every few minutes and the ladder rebuilds it in
  * seconds. That window is not «no station»: a panel that blanks itself into «устройство не
@@ -305,6 +325,17 @@ export async function refreshTimers(): Promise<TimerState | null> {
   }
 }
 
+export async function refreshNewYearParty(): Promise<NewYearPartyStatus | null> {
+  try {
+    const response = await api.get<{ party?: NewYearPartyStatus }>('/new-year', 10_000);
+    const party = response.party ?? null;
+    applyNewYearParty(party);
+    return party;
+  } catch {
+    return null;
+  }
+}
+
 export async function refreshAudio(): Promise<void> {
   // A snapshot landing mid-adjustment would answer later with the older volume and yank the
   // slider back; while the user is setting it, the poll keeps out of the way.
@@ -421,6 +452,10 @@ function handleWsMessage(raw: string): void {
       store.timers = message.data as TimerState;
       break;
     }
+    case 'new-year-party': {
+      applyNewYearParty(message.data as NewYearPartyStatus | null);
+      break;
+    }
     case 'reminder': {
       const fired = message.data as { text?: string; ok?: boolean; error?: string };
       if (fired?.ok) pushToast('ok', `Напоминание отправлено Алисе: «${(fired.text ?? '').slice(0, 80)}»`);
@@ -513,6 +548,7 @@ function bindWakeRecovery(): void {
     connectWs();
     void loadSnapshot().catch(() => undefined);
     void refreshAudio().catch(() => undefined);
+    void refreshNewYearParty().catch(() => undefined);
   };
   document.addEventListener('visibilitychange', revive);
   window.addEventListener('online', revive);
@@ -560,6 +596,7 @@ export async function bootstrapApp(): Promise<void> {
     refreshBackups(),
     refreshAudio(),
     refreshTimers(),
+    refreshNewYearParty(),
   ]);
   connectWs();
 }
@@ -668,6 +705,7 @@ export async function logout(): Promise<void> {
   store.viewersList = [];
   store.globalViewersList = [];
   store.timers = null;
+  store.newYearParty = null;
   store.nowPlaying = null;
   store.auth = { ...store.auth, authenticated: false };
   pushToast('info', 'Вы вышли из панели');

@@ -502,8 +502,27 @@ export interface WsMessage {
     | 'timers'
     | 'reminder'
     | 'sleep-done'
+    | 'new-year'
+    | 'new-year-party'
     | 'viewers';
   data: unknown;
+}
+
+/** Состояние новогодней вечеринки: трек за 1:30 до полуночи и мини-игра в панели. */
+export interface NewYearPartyStatus {
+  enabled: boolean;
+  phase: 'idle' | 'preparing' | 'ready' | 'playing' | 'done';
+  /** Год наступающего Нового года (2027 для полуночи 1 января 2027). */
+  year: number;
+  /** 23:58:30 по локальному времени backend. */
+  startsAt: number;
+  /** 00:00:00, конец трека и старт поздравления. */
+  endsAt: number;
+  durationMs: number;
+  now: number;
+  musicStartedAt: number | null;
+  trackTitle: string;
+  trackUrl: string;
 }
 
 /** A «засыпай» countdown: when it hits zero the panel pauses Alice's playback. */
@@ -709,6 +728,8 @@ export interface UpdateInfo {
   currentVersion: string;
   latestVersion: string | null;
   updateAvailable: boolean;
+  /** Релиз помечен как обязательный: панель блокирует работу до установки. */
+  mandatory: boolean;
   canInstall: boolean;
   /** Desktop installs the ZIP and restarts; the phone app downloads a fresh APK and hands it to Android. */
   installKind?: 'zip' | 'apk';

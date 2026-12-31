@@ -2,6 +2,7 @@
 import { computed, onMounted, watchEffect } from 'vue';
 import { AudioLines, LoaderCircle } from '@lucide/vue';
 import AppShell from './components/AppShell.vue';
+import SnowLayer from './components/SnowLayer.vue';
 import WelcomeDialog from './components/WelcomeDialog.vue';
 import NickGate from './components/NickGate.vue';
 import LoginView from './views/LoginView.vue';
@@ -18,6 +19,7 @@ const accent = computed(() => {
 watchEffect(() => {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
+  root.dataset.season = 'winter';
   root.setAttribute('data-station-accent', visual.value.kind);
   root.style.setProperty('--station-accent', accent.value);
   root.style.setProperty('--station-accent-soft', visual.value.accentSoft);
@@ -45,4 +47,5 @@ onMounted(() => {
     <AppShell />
     <WelcomeDialog />
   </template>
+  <SnowLayer />
 </template>

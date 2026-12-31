@@ -1,0 +1,241 @@
+/* Зимний слой 2.2.0: снегопад, снежинки и снежные шапки на кнопках.
+   Загружается последним, чтобы сидеть поверх console/expressive слоёв. */
+
+html[data-season='winter'] {
+  --winter-ice: #dbeafe;
+  --winter-frost: rgba(255, 255, 255, 0.94);
+  --winter-shadow: rgba(86, 128, 180, 0.32);
+  --snow-core: #ffffff;
+  --snow-edge: #a7c4e8;
+  --snow-ink: #6f9fd8;
+  --snow-halo: rgba(140, 180, 228, 0.42);
+  --snow-glow: rgba(120, 165, 225, 0.35);
+}
+
+html[data-theme='dark'][data-season='winter'] {
+  --winter-ice: #90bdf5;
+  --winter-frost: rgba(226, 240, 255, 0.92);
+  --winter-shadow: rgba(0, 0, 0, 0.5);
+  --snow-core: #ffffff;
+  --snow-edge: #dbeaff;
+  --snow-ink: #f4f9ff;
+  --snow-halo: rgba(200, 226, 255, 0.5);
+  --snow-glow: rgba(170, 210, 255, 0.7);
+}
+
+/* ---------- Зимний фон ---------- */
+
+html[data-season='winter'] body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(1100px 560px at 14% -10%, rgba(178, 214, 255, 0.34), transparent 62%),
+    radial-gradient(900px 500px at 92% 2%, rgba(214, 232, 255, 0.28), transparent 60%),
+    radial-gradient(1000px 600px at 50% 110%, rgba(190, 220, 255, 0.16), transparent 65%),
+    radial-gradient(1100px 520px at 88% -12%, color-mix(in srgb, var(--console-accent) 8%, transparent), transparent 62%);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+}
+
+html[data-theme='dark'][data-season='winter'] body {
+  background-image:
+    radial-gradient(1000px 520px at 12% -12%, rgba(88, 140, 220, 0.2), transparent 62%),
+    radial-gradient(900px 520px at 94% 0%, rgba(120, 170, 240, 0.15), transparent 60%),
+    radial-gradient(1100px 600px at 50% 112%, rgba(70, 110, 180, 0.12), transparent 65%),
+    radial-gradient(1100px 520px at 88% -12%, color-mix(in srgb, var(--console-accent) 8%, transparent), transparent 62%);
+}
+
+html[data-season='winter'] .shell {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-season='winter'] .card,
+html[data-season='winter'] .topbar,
+html[data-season='winter'] .sidebar {
+  border-color: color-mix(in srgb, var(--winter-ice) 36%, var(--line));
+}
+
+html[data-season='winter'] .card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), var(--shadow-sm);
+}
+
+html[data-theme='dark'][data-season='winter'] .card {
+  box-shadow: inset 0 1px 0 rgba(190, 220, 255, 0.12), var(--shadow-sm);
+}
+
+html[data-season='winter'] .page-head h1 {
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+html[data-theme='dark'][data-season='winter'] .page-head h1 {
+  text-shadow: 0 0 18px rgba(150, 195, 255, 0.22);
+}
+
+/* ---------- Снегопад ---------- */
+
+.snow-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
+.snow-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.snowflake {
+  position: absolute;
+  top: 0;
+  display: block;
+  animation-name: snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+  transform: translate3d(0, -12vh, 0);
+}
+
+.snowflake__sway {
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation-name: snow-sway;
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+  animation-iteration-count: infinite;
+  animation-duration: var(--snow-sway-duration, 5s);
+  animation-delay: var(--snow-sway-delay, 0s);
+  will-change: transform;
+}
+
+.snowflake__shape {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Дальний план: мелкие чёткие снежинки-крупинки с холодным ободком. */
+.snowflake--speck .snowflake__shape {
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 36% 34%,
+    var(--snow-core) 0 34%,
+    var(--snow-edge) 72%,
+    transparent 100%
+  );
+  box-shadow: 0 0 3px var(--snow-glow);
+}
+
+/* Ближний план: крупные размытые боке-диски, растворяются в фоне. */
+.snowflake--bokeh .snowflake__shape {
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 42% 38%,
+    rgba(255, 255, 255, 0.92) 0 18%,
+    var(--snow-halo) 56%,
+    transparent 74%
+  );
+}
+
+/* Средний план: шестилучевые дендриты, медленно покачиваются и кувыркаются. */
+.snowflake__crystal {
+  color: var(--snow-ink);
+  overflow: visible;
+  animation-name: snow-tumble;
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+  animation-iteration-count: infinite;
+  animation-duration: var(--snow-tumble-duration, 4s);
+  animation-delay: var(--snow-tumble-delay, 0s);
+  filter: drop-shadow(0 0 2px var(--snow-glow));
+  will-change: transform;
+}
+
+@keyframes snow-fall {
+  from {
+    transform: translate3d(0, -12vh, 0);
+  }
+  to {
+    transform: translate3d(var(--snow-drift, 0px), 112vh, 0);
+  }
+}
+
+@keyframes snow-sway {
+  from {
+    transform: translate3d(calc(var(--snow-sway, 6px) * -1), 0, 0);
+  }
+  to {
+    transform: translate3d(var(--snow-sway, 6px), 0, 0);
+  }
+}
+
+@keyframes snow-tumble {
+  from {
+    transform: rotate(calc(var(--snow-tilt, 0deg) - var(--snow-rock, 0deg)));
+  }
+  to {
+    transform: rotate(calc(var(--snow-tilt, 0deg) + var(--snow-rock, 0deg)));
+  }
+}
+
+/* ---------- Сугроб у нижней кромки экрана ---------- */
+
+html[data-season='winter'] body::after {
+  content: '';
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 52px;
+  z-index: 0;
+  pointer-events: none;
+  background: url('./snow-bank.svg') center bottom / auto 100% repeat-x;
+  filter: drop-shadow(0 -2px 5px rgba(120, 160, 215, 0.18));
+}
+
+html[data-theme='dark'][data-season='winter'] body::after {
+  opacity: 0.9;
+  background-image: url('./snow-bank-dark.svg');
+  filter: drop-shadow(0 -2px 7px rgba(0, 0, 0, 0.5));
+}
+
+/* Тот же сугроб внутри сайдбара — виден в приложении и не накрывает кнопки. */
+html[data-season='winter'] .sidebar {
+  padding-bottom: 58px;
+  background-image: url('./snow-bank.svg');
+  background-repeat: repeat-x;
+  background-position: center bottom;
+  background-size: auto 44px;
+}
+
+html[data-theme='dark'][data-season='winter'] .sidebar {
+  background-image: url('./snow-bank-dark.svg');
+}
+
+/* Карточка входа остаётся над сугробом, сам сугроб виден внизу фона. */
+html[data-season='winter'] .centered > * {
+  position: relative;
+  z-index: 1;
+}
+
+@media (max-width: 700px) {
+  html[data-season='winter'] body::after {
+    height: 38px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snow-layer {
+    display: none;
+  }
+
+  html[data-season='winter'] .snowflake {
+    animation: none;
+  }
+}

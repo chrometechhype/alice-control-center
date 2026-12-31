@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 96" width="720" height="96">
+  <defs>
+    <linearGradient id="bank-back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#455c78"/>
+      <stop offset="0.55" stop-color="#354a63"/>
+      <stop offset="1" stop-color="#283a4f"/>
+    </linearGradient>
+    <linearGradient id="bank-front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#748eac"/>
+      <stop offset="0.34" stop-color="#607b99"/>
+      <stop offset="0.68" stop-color="#4b6583"/>
+      <stop offset="0.9" stop-color="#3b536e"/>
+      <stop offset="1" stop-color="#2f445c"/>
+    </linearGradient>
+    <linearGradient id="bank-light" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8aa4c2" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#8aa4c2" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <path fill="url(#bank-back)" d="M0 68
+    C 30 68 56 50 94 47
+    C 132 44 164 54 198 62
+    C 220 67 238 66 260 57
+    C 288 44 328 37 368 44
+    C 406 51 430 63 464 62
+    C 490 61 510 50 538 46
+    C 574 41 614 48 648 60
+    C 670 67 698 68 720 68
+    L 720 96 L 0 96 Z"/>
+
+  <path fill="url(#bank-front)" d="M0 80
+    C 18 80 34 72 64 64
+    C 92 57 120 60 146 72
+    C 164 80 176 84 194 81
+    C 218 66 246 52 282 52
+    C 318 52 344 66 368 77
+    C 384 84 398 82 414 72
+    C 436 56 466 45 502 47
+    C 538 49 562 64 588 74
+    C 606 80 622 80 642 72
+    C 662 64 686 69 704 77
+    C 712 80 716 80 720 80
+    L 720 96 L 0 96 Z"/>
+
+  <path fill="url(#bank-light)" d="M230 60
+    C 252 50 274 48 296 50
+    C 318 52 336 60 352 68
+    C 338 66 322 60 304 58
+    C 282 56 256 57 230 60 Z"/>
+  <path fill="url(#bank-light)" d="M436 56
+    C 460 45 488 42 514 45
+    C 534 47 550 56 564 63
+    C 548 58 530 52 510 50
+    C 484 48 460 51 436 56 Z"/>
+  <path fill="url(#bank-light)" d="M52 68
+    C 78 59 106 58 130 65
+    C 114 62 92 63 72 68
+    C 64 70 58 69 52 68 Z"/>
+</svg>

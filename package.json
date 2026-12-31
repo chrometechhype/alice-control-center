@@ -1,6 +1,6 @@
 {
   "name": "alice-control-center",
-  "version": "2.1.3",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
   "description": "Alice Control Center v2 — локальная консоль управления рутованной Яндекс Станцией: сцены, таймеры, командная палитра, LED и звуки",

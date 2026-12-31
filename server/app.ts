@@ -31,7 +31,10 @@ import { updatesRouter } from './routes/updates.ts';
 import { insightsRouter } from './routes/insights.ts';
 import { timersRouter } from './routes/timers.ts';
 import { scenesRouter } from './routes/scenes.ts';
-import { currentVersion } from './update.ts';
+import { currentVersion, mandatoryUpdateNow } from './update.ts';
+import { newYearEvents } from './newYear.ts';
+import { newYearPartyEvents, newYearPartyStatus } from './newYearParty.ts';
+import { newYearRouter } from './routes/newYear.ts';
 import {
   globalPresenceEvents,
   globalViewers,
@@ -152,6 +155,37 @@ export function createApp(): AppBundle {
 
   app.use('/api', requireAuth);
 
+  // Обязательное обновление: старая панель не может продолжать работу, пока не установит
+  // последнюю версию. Оставляем доступными только проверку обновлений, настройки (тема/язык
+  // нужны для отрисовки экрана блокировки) и сами маршруты авторизации/health выше.
+  app.use('/api', (req, res, next) => {
+    if (
+      req.path === '/updates' ||
+      req.path.startsWith('/updates/') ||
+      req.path === '/settings' ||
+      req.path.startsWith('/settings/')
+    ) {
+      next();
+      return;
+    }
+    const gate = mandatoryUpdateNow();
+    if (!gate) {
+      next();
+      return;
+    }
+    sendError(
+      res,
+      426,
+      'MANDATORY_UPDATE',
+      `Обязательное обновление: установите версию ${gate.latestVersion}, чтобы продолжить пользоваться панелью.`,
+      {
+        currentVersion: gate.currentVersion,
+        latestVersion: gate.latestVersion,
+        releaseUrl: gate.releaseUrl,
+      },
+    );
+  });
+
   app.use('/api/connection', connectionRouter);
   app.use('/api/system', systemRouter);
   app.get('/api/device', (_req, res) => sendOk(res, connectionManager.snapshot()));
@@ -163,6 +197,7 @@ export function createApp(): AppBundle {
   app.use('/api/terminal', terminalRouter);
   app.use('/api/led', ledRouter);
   app.use('/api/timers', timersRouter);
+  app.use('/api/new-year', newYearRouter);
   app.use('/api/scenes', scenesRouter);
   app.use('/api/wifi', wifiRouter);
   app.use('/api/audio', audioRouter);
@@ -299,6 +334,7 @@ export function createApp(): AppBundle {
     socket.send(JSON.stringify({ type: 'hello', data: connectionManager.snapshot() }));
     socket.send(JSON.stringify({ type: 'now-playing', data: getNowPlaying() }));
     socket.send(JSON.stringify({ type: 'timers', data: timerState() }));
+    socket.send(JSON.stringify({ type: 'new-year-party', data: newYearPartyStatus() }));
   });
 
   const heartbeat = setInterval(() => {
@@ -335,6 +371,8 @@ export function createApp(): AppBundle {
     timerEvents.on('state', (state: unknown) => broadcast({ type: 'timers', data: state }));
     timerEvents.on('fired', (item: unknown) => broadcast({ type: 'reminder', data: item }));
     timerEvents.on('sleep-done', (item: unknown) => broadcast({ type: 'sleep-done', data: item }));
+    newYearEvents.on('announced', (item: unknown) => broadcast({ type: 'new-year', data: item }));
+    newYearPartyEvents.on('state', (item: unknown) => broadcast({ type: 'new-year-party', data: item }));
     globalPresenceEvents.on('change', () => broadcastViewers());
   }
 

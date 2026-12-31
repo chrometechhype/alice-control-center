@@ -21,6 +21,7 @@ export const tmpDir = path.join(dataDir, 'tmp');
 export const uploadsDir = path.join(dataDir, 'uploads');
 export const configFile = path.join(dataDir, 'config.json');
 export const timersFile = path.join(dataDir, 'timers.json');
+export const newYearFile = path.join(dataDir, 'new-year.json');
 
 /**
  * The APK bakes this in. Everything the panel can only do on a computer — download a tool,

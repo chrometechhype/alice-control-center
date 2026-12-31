@@ -20,6 +20,8 @@ const MAX_ZIP_BYTES = 80 * 1024 * 1024;
 const MAX_APK_BYTES = 260 * 1024 * 1024;
 const MAX_ENTRIES = 4000;
 const CONFIRM_WORD = 'ОБНОВИТЬ';
+/** Невидимая метка в release notes: старые панели её не видят, новые читают и блокируют работу. */
+export const MANDATORY_RELEASE_MARKER = '<!-- acc:mandatory -->';
 
 const updatesDir = path.join(dataDir, 'updates');
 const cacheFile = path.join(updatesDir, 'cache.json');
@@ -49,6 +51,17 @@ export interface GithubRelease {
   draft: boolean;
   prerelease: boolean;
   assets: GithubAsset[];
+}
+
+/**
+ * Обязательное обновление объявляется текстом release notes. Старые панели (2.0–2.1.3) читают
+ * тело релиза и показывают первый пункт в баннере, поэтому маркер и заголовок видны им без
+ * изменения их кода; новые панели видят маркер и включают жёсткую блокировку.
+ */
+export function isMandatoryRelease(release: { body?: string | null; name?: string | null }): boolean {
+  const text = `${release.body ?? ''}\n${release.name ?? ''}`;
+  if (text.includes(MANDATORY_RELEASE_MARKER)) return true;
+  return /(?:обязательн[а-яё]*\s+обновлен|mandatory\s+update|required\s+update)/i.test(text);
 }
 
 interface CachedUpdate extends UpdateInfo {
@@ -409,10 +422,12 @@ async function buildInfo(release: GithubRelease): Promise<CachedUpdate> {
   const zipAsset = releaseAsset(release);
   const apkAsset = onPhone ? releaseApkAsset(release) : null;
   const asset = onPhone ? apkAsset : zipAsset;
+  const updateAvailable = compareVersions(latest, version) > 0;
   return {
     currentVersion: version,
     latestVersion: latest,
-    updateAvailable: compareVersions(latest, version) > 0,
+    updateAvailable,
+    mandatory: updateAvailable && isMandatoryRelease(release),
     canInstall: Boolean(asset),
     installKind: onPhone ? 'apk' : 'zip',
     reason: asset
@@ -439,13 +454,23 @@ async function buildInfo(release: GithubRelease): Promise<CachedUpdate> {
 function withLiveVersion(info: CachedUpdate): UpdateInfo {
   const version = currentVersion();
   const latest = info.latestVersion;
+  const updateAvailable = Boolean(latest) && compareVersions(latest as string, version) > 0;
   return {
     ...info,
     currentVersion: version,
-    updateAvailable: Boolean(latest) && compareVersions(latest as string, version) > 0,
-    // Caches written by older builds have no highlights.
+    updateAvailable,
+    // Caches written by older builds have no mandatory/highlights fields.
+    mandatory: updateAvailable && Boolean(info.mandatory),
     highlights: Array.isArray(info.highlights) ? info.highlights : [],
   };
+}
+
+/** Синхронный вердикт для middleware: блокировать API, пока висит обязательное обновление. */
+export function mandatoryUpdateNow(): UpdateInfo | null {
+  const cached = readCache();
+  if (!cached) return null;
+  const info = withLiveVersion(cached);
+  return info.updateAvailable && info.mandatory ? info : null;
 }
 
 /** The same release must not fire the `update.available` scenarios on every check. */
@@ -493,6 +518,7 @@ export async function checkForUpdates(force = false): Promise<UpdateInfo> {
         currentVersion: currentVersion(),
         latestVersion: null,
         updateAvailable: false,
+        mandatory: false,
         canInstall: false,
         installKind: onPhone ? 'apk' : 'zip',
         repo: UPDATE_REPO,

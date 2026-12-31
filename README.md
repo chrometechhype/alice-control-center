@@ -1,6 +1,6 @@
 # Alice Control Center v2
 
-![Alice Control Center 2.1.3](docs/cover.png?v=2.1.3)
+![Alice Control Center 2.2.0](docs/cover.png?v=2.2.0)
 
 Локальная консоль управления рутованной Яндекс Станцией с компьютера или телефона. Панель сделана
 для маленьких станций с Алисой — Лайт, Лайт 2 и семейства Мини.
@@ -20,7 +20,7 @@ Vue 3 + TypeScript на фронтенде, Node.js + Express на backend, св
 
 ## Оглавление
 
-- [Что нового в 2.1.3](#что-нового-в-213)
+- [Что нового в 2.2.0](#что-нового-в-220)
 - [Возможности](#возможности)
 - [Скриншот](#скриншот)
 - [Поддерживаемые станции](#поддерживаемые-станции)
@@ -41,24 +41,45 @@ Vue 3 + TypeScript на фронтенде, Node.js + Express на backend, св
 - [Диагностика](#диагностика)
 - [Контакт](#контакт)
 
-## Что нового в 2.1.3
+## Что нового в 2.2.0
 
-- **Глобальная админ-строка.** Владелец видит ники всех, кто открыл панель, даже если те пришли в
-  другую копию панели — с телефона (APK с собственным backend), с другого компьютера или из
-  отдельного запуска на LAN. Каждый экземпляр публикует список своих зрителей в публичный
-  MQTT-over-WebSocket relay (`broker.emqx.io`, запасной `broker.hivemq.com`), владелец
-  подписывается на `alice-control-center/v2/presence/+` и объединяет локальных и удалённых.
-- **В relay только нужное.** Уходят ник и обезличенный `id` (`SHA-256` с локальной солью), плюс
-  постоянный случайный `instanceId`; IP, имена устройств, `clientId`, токены и данные станции не
-  публикуются. Подробности — в [SECURITY.md](SECURITY.md).
-- **Надёжно и без блокировок.** Сердцебиение каждые 20 секунд, TTL 75 секунд, failover между двумя
-  брокерами, переподключение с backoff, очистка устаревших записей. Если relay недоступен,
-  админ-строка продолжает работать по локальному списку. При штатном завершении запись снимается
-  с брокера.
-- **Мгновенные обновления.** Изменение удалённого списка приходит владельцу по WebSocket `viewers`
-  вместе с `globalViewers`; `/api/insights/admin-bar` отдаёт тот же объединённый список.
-- **Тесты:** 31 файл, 301 тест (+7: MQTT-кодек, публикация без адресов, слияние, TTL, очистка,
-  failover и переподключение).
+- **Зимний дизайн.** По интерфейсу идёт снегопад из 46 детерминированных снежинок (кристаллы,
+  мелкая крупа и мягкие боке), у нижней кромки экрана и внутри сайдбара лежат сугробы с отдельной
+  светлой и тёмной палитрой; шапок на кнопках и карточках нет. Режим включён всегда
+  (`data-season="winter"`), при `prefers-reduced-motion` снежинки скрываются.
+- **Поздравление Алисы 1 января в 00:00.** Отдельный модуль `server/newYear.ts` сам ждёт локальную
+  полночь: один раз за год выставляет громкость 10 из 10 (100 %), просит Алису произнести
+  поздравление от панели Alice Control Center и возвращает точное прежнее значение громкости
+  (`setMasterRaw` в `server/audioControl.ts`, без округления). Окно догона — 00:00–00:15, повтор
+  каждые 20 секунд, если станция недоступна; метка года в `data/new-year.json` защищает от повтора
+  при перезапуске. В `timers.json` и интерфейсе таймеров ничего не появляется.
+- **Новогодняя вечеринка (только для владельца).** При `ACC_OWNER=1` и `owner: true` в
+  `data/config.json` backend в 23:57 заранее конвертирует трек `SNOWDOWN THEME (NOW SHOOT!)`
+  в WAV формата станции и загружает его в `/tmp`, в 23:58:30 запускает его через `aplay` и шлёт
+  событие `new-year-party` по WebSocket. В 00:00 трек глушится, и Алиса говорит поздравление, а
+  следом на той же громкости приглашает в «Снежный тир». Расписание и звук живут в backend,
+  поэтому закрытый Chrome или фоновая вкладка им не мешают; статус также доступен в
+  `GET /api/new-year` (`party`).
+- **«Снежный тир» — постоянный раздел.** Мини-игра живёт по адресу `/snowdown` (пункт «Снежный тир»
+  в сайдбаре) круглый год, сама не открывается: 90-секундный раунд на canvas запускается кнопкой
+  «Начать игру» и повторяется кнопкой «Играть ещё раз». Снежинка +10, подарок +25, звезда +50,
+  уголь −15, комбо-множитель, точность и рекорд в `localStorage` (`src/lib/snowdown.ts`,
+  `src/components/NewYearGame.vue`). Цели летят медленно (скорости 26/20/46/30, радиусы 42/46/34/40,
+  одновременно не больше 7). Всё время раунда играет музыка: при подключённой станции backend
+  запускает трек на ней (`POST /api/new-year/game/music/start`, тот же WAV, что у вечеринки, и он
+  же греется при старте backend), а без станции — трек играет прямо в браузере
+  (`GET /api/new-year/track`); `music/stop` глушит звук при финише или уходе со страницы. В конце
+  раунда панель вызывает `POST /api/new-year/game/finish`, и Алиса объявляет финал отдельной
+  фразой (не поздравлением); если станция не подключена или панель не в owner-режиме, в браузере
+  проигрывается записанный финал голосом Алисы (`GET /api/new-year/game/finish-audio`); в
+  новогоднем окне и во время трека вечеринки живая фраза молчит.
+- **Обязательное обновление.** Релиз помечен `<!-- acc:mandatory -->`. Старые панели 2.0–2.1.3 видят
+  первый пункт заметок в существующем баннере, панели 2.2.0+ показывают блокирующее окно без
+  крестика, а backend отвечает `426 MANDATORY_UPDATE` на все `/api`, кроме обновлений, настроек,
+  авторизации и health. Проверка идёт каждые 5 минут и при возврате фокуса на окно.
+- **Тесты:** 36 файлов, 332 теста (+4 файла, +31: новогодний контроллер и окно, вечеринка и её
+  контроллер, движок «Снежного тира», маркер года, запись финала, обязательный релиз и серверный
+  гейт, снежинки).
 
 ## Возможности
 
@@ -114,7 +135,7 @@ Vue 3 + TypeScript на фронтенде, Node.js + Express на backend, св
 
 ## Скриншот
 
-![Интерфейс Alice Control Center](docs/teaser.png?v=2.1.3)
+![Интерфейс Alice Control Center](docs/teaser.png?v=2.2.0)
 
 ## Поддерживаемые станции
 
@@ -172,7 +193,7 @@ $env:ACC_INSTALL_DIR = 'D:\Apps\AliceControlCenter'
 irm https://raw.githubusercontent.com/chrometechhype/alice-control-center/main/install.ps1 | iex
 
 # Конкретная версия
-$env:ACC_VERSION = 'v2.1.3'
+$env:ACC_VERSION = 'v2.2.0'
 irm https://raw.githubusercontent.com/chrometechhype/alice-control-center/main/install.ps1 | iex
 ```
 
@@ -192,7 +213,7 @@ curl -fsSL https://raw.githubusercontent.com/chrometechhype/alice-control-center
 curl -fsSL https://raw.githubusercontent.com/chrometechhype/alice-control-center/main/install.sh | ACC_INSTALL_DIR="$HOME/Apps/AliceControlCenter" sh
 
 # Конкретная версия
-curl -fsSL https://raw.githubusercontent.com/chrometechhype/alice-control-center/main/install.sh | ACC_VERSION=v2.1.3 sh
+curl -fsSL https://raw.githubusercontent.com/chrometechhype/alice-control-center/main/install.sh | ACC_VERSION=v2.2.0 sh
 ```
 
 На Linux и macOS значка в трее нет: панель запускает
@@ -201,20 +222,20 @@ curl -fsSL https://raw.githubusercontent.com/chrometechhype/alice-control-center
 
 ### Готовый архив
 
-1. Скачайте `Alice-Control-Center-2.1.3.zip` и `Alice-Control-Center-2.1.3.zip.sha256` со
+1. Скачайте `Alice-Control-Center-2.2.0.zip` и `Alice-Control-Center-2.2.0.zip.sha256` со
    [страницы релиза](https://github.com/chrometechhype/alice-control-center/releases/latest).
 2. Сверьте контрольную сумму:
 
    Windows:
 
    ```bat
-   certutil -hashfile Alice-Control-Center-2.1.3.zip SHA256
+   certutil -hashfile Alice-Control-Center-2.2.0.zip SHA256
    ```
 
    macOS/Linux:
 
    ```bash
-   sha256sum -c Alice-Control-Center-2.1.3.zip.sha256
+   sha256sum -c Alice-Control-Center-2.2.0.zip.sha256
    ```
 
 3. Распакуйте архив в любую папку и запустите `start.bat` (Windows) или `./start.sh`
@@ -224,7 +245,7 @@ curl -fsSL https://raw.githubusercontent.com/chrometechhype/alice-control-center
 `http://127.0.0.1:8722`. Папка `data/` создастся при первом запуске; если рядом лежит папка
 панели 1.x, данные из неё перенесутся автоматически — см. [«Перенос данных из 1.x»](#перенос-данных-из-1x).
 
-Текущая линия — `2.1.3`; релиз публикуется как обычный и приходит через автообновление.
+Текущая линия — `2.2.0`; релиз публикуется как обычный и приходит через автообновление.
 
 ### Из исходников
 
@@ -630,12 +651,12 @@ git push --follow-tags
 npm run build
 npm run package
 node scripts/package-apk.mjs
-gh release create v2.1.3 \
-  release/Alice-Control-Center-2.1.3.zip release/Alice-Control-Center-2.1.3.zip.sha256 \
-  release/Alice-Control-Center-2.1.3-arm64.apk release/Alice-Control-Center-2.1.3-arm64.apk.sha256 \
-  release/Alice-Control-Center-2.1.3-armv7.apk release/Alice-Control-Center-2.1.3-armv7.apk.sha256 \
-  --title "Alice Control Center 2.1.3" \
-  --notes-file docs/release-notes/2.1.3.md
+gh release create v2.2.0 \
+  release/Alice-Control-Center-2.2.0.zip release/Alice-Control-Center-2.2.0.zip.sha256 \
+  release/Alice-Control-Center-2.2.0-arm64.apk release/Alice-Control-Center-2.2.0-arm64.apk.sha256 \
+  release/Alice-Control-Center-2.2.0-armv7.apk release/Alice-Control-Center-2.2.0-armv7.apk.sha256 \
+  --title "Alice Control Center 2.2.0" \
+  --notes-file docs/release-notes/2.2.0.md
 ```
 
 Список изменений — [CHANGELOG.md](CHANGELOG.md). Заметки релизов — `docs/release-notes/`.

@@ -95,6 +95,12 @@ export const router = createRouter({
       meta: { title: 'Fun Lab', subtitle: 'Световые эффекты и случайные звуки' },
     },
     {
+      path: '/snowdown',
+      name: 'snowdown',
+      component: () => import('./views/SnowdownView.vue'),
+      meta: { title: 'Снежный тир', subtitle: 'Новогодняя мини-игра на меткость' },
+    },
+    {
       path: '/settings',
       name: 'settings',
       component: () => import('./views/SettingsView.vue'),

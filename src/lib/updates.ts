@@ -41,12 +41,14 @@ function dismissedVersion(): string {
 }
 
 export function isUpdateDismissed(): boolean {
+  if (updateStore.info?.mandatory && updateStore.info.updateAvailable) return false;
   return Boolean(updateStore.info?.latestVersion && dismissedVersion() === updateStore.info.latestVersion);
 }
 
 export function dismissUpdate(): void {
   const version = updateStore.info?.latestVersion;
   if (!version) return;
+  if (updateStore.info?.mandatory && updateStore.info.updateAvailable) return;
   try {
     globalThis.localStorage?.setItem(DISMISS_KEY, version);
   } catch {
