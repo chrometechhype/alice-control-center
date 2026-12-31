@@ -75,10 +75,21 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const gameMusicStartSchema = z
+  .object({
+    elapsedMs: z.number().int().min(0).max(600_000).optional(),
+  })
+  .strict();
+
 /** Музыка раунда «Снежного тира»: всегда при игре, независимо от расписания вечеринки. */
 newYearRouter.post(
   '/game/music/start',
-  asyncRoute(async (_req, res) => {
+  asyncRoute(async (req, res) => {
+    const parsed = gameMusicStartSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw new AccError('BAD_REQUEST', 'Некорректная позиция трека', 400);
+    }
+    const elapsedMs = parsed.data.elapsedMs ?? 0;
     const party = newYearPartyStatus();
     // В окне вечеринки трек уже играет по расписанию — не перезапускаем его на середине.
     if (party.phase === 'playing') {
@@ -91,8 +102,12 @@ newYearRouter.post(
       return;
     }
     try {
-      await startSnowdownTrackWithStation(party.year);
-      sendOk(res, { playing: true, source: 'game' });
+      const result = await startSnowdownTrackWithStation(party.year, elapsedMs);
+      if (!result.playing) {
+        sendOk(res, { playing: false, reason: result.reason ?? 'track-ended' });
+        return;
+      }
+      sendOk(res, { playing: true, source: 'game', offsetMs: result.offsetMs });
     } catch (error) {
       sendOk(res, { playing: false, reason: errorText(error) });
     }

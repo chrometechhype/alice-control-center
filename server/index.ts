@@ -10,7 +10,7 @@ import { startPresence } from './presence.ts';
 import { startGlobalPresence, stopGlobalPresence } from './globalPresence.ts';
 import { initTimers, stopTimers } from './timers.ts';
 import { startNewYear, stopNewYear } from './newYear.ts';
-import { stopNewYearParty, warmNewYearPartyTrack } from './newYearParty.ts';
+import { stopNewYearParty, warmSnowdownTrack } from './newYearParty.ts';
 import { startWifiGuard, stopWifiGuard } from './wifiGuard.ts';
 
 // Must run before the journal, scenarios and timers load their files from dataDir.
@@ -34,8 +34,8 @@ startPresence();
 initTimers();
 startNewYear();
 // Автоматический праздничный трек в 23:58:30 отключён: в полночь звучит только поздравление.
-// WAV по-прежнему греется в фоне — он нужен для музыки «Снежного тира», запускаемой вручную.
-warmNewYearPartyTrack();
+// WAV по-прежнему греется в фоне — он нужен для потоковой музыки «Снежного тира».
+warmSnowdownTrack();
 startWifiGuard();
 
 const { server } = createApp();

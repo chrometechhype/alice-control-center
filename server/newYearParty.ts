@@ -3,7 +3,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import type { NewYearPartyStatus } from '../shared/types.ts';
 import type { StationAdapter } from './adapters/StationAdapter.ts';
-import { toStationWav } from './audioConvert.ts';
+import { sliceStationWav, toStationWav, type StationWavSlice } from './audioConvert.ts';
 import { ACTION_READY_WAIT_MS, connectionManager } from './connection.ts';
 import { ownerMode, projectRoot } from './config.ts';
 import { eventLog } from './events.ts';
@@ -30,7 +30,10 @@ export const NEW_YEAR_PARTY_TRACK_FILE = path.join(
 
 const REMOTE_FILE_GLOB = '/tmp/acc-newyear-party-'
 const REMOTE_WAV = (year: number): string => `${REMOTE_FILE_GLOB}${year}.wav`;
+const REMOTE_STREAM = (year: number): string => `${REMOTE_FILE_GLOB}${year}.stream.wav`;
 const REMOTE_PID = (year: number): string => `${REMOTE_FILE_GLOB}${year}.pid`;
+/** Запас на SSH-запуск и `sleep 0.2` до первого сэмпла, чтобы станция не отставала от раунда. */
+export const NEW_YEAR_STREAM_LEAD_MS = 400;
 
 export const newYearPartyEvents = new EventEmitter();
 
@@ -104,7 +107,7 @@ function killPartyShellCommand(): string {
     // aplay не всегда умирает от SIGTERM — добиваем все процессы нашего трека, даже осиротевшие.
     `for p in $(ps w 2>/dev/null | grep '[a]play -q /tmp/acc-newyear-party-' | sed 's/^ *//; s/ .*//'); do ` +
     `kill -9 "$p" 2>/dev/null || true; done; ` +
-    `rm -f ${REMOTE_FILE_GLOB}*.pid`
+    `rm -f ${REMOTE_FILE_GLOB}*.pid ${REMOTE_FILE_GLOB}*.stream.wav`
   );
 }
 
@@ -138,13 +141,112 @@ export async function stopPartyPlayback(adapter: StationAdapter): Promise<void> 
 }
 
 /**
- * Музыка «Снежного тира»: тот же WAV и pid-файл, что и у вечеринки, поэтому полуночный
- * stopPartyPlayback() и finishSnowdownWithAlice() глушат её тем же kill. При остановке раунда
- * WAV остаётся в /tmp — следующий запуск не ждёт повторной заливки 17 МБ.
+ * Команда станции для потокового трека: `aplay` читает WAV из FIFO, а backend льёт туда
+ * вырезанный с текущей позиции WAV через stdin SSH-канала. 17 МБ больше не ждут заливки в /tmp
+ * перед первым сэмплом. Имя FIFO начинается с `/tmp/acc-newyear-party-`, поэтому общий kill
+ * находит и гасит этот `aplay` вместе с вечеринкой.
  */
-export async function startSnowdownTrackWithStation(year: number): Promise<void> {
-  await preparePartyTrackWithStation(year);
-  await startPartyTrackWithStation(year);
+export function buildSnowdownStreamCommand(year: number): string {
+  const file = shQuote(REMOTE_STREAM(year));
+  const pid = shQuote(REMOTE_PID(year));
+  return (
+    `command -v aplay >/dev/null 2>&1 || { echo NO_APLAY; exit 127; }; ` +
+    `command -v mkfifo >/dev/null 2>&1 || { echo NO_MKFIFO; exit 126; }; ` +
+    `${killPartyShellCommand()}; ` +
+    `rm -f ${file}; mkfifo ${file} || { echo NO_FIFO; exit 45; }; ` +
+    // Без подоболочки: иначе `wait` не видит aplay и команда завершается, не дождавшись конца трека.
+    `aplay -q ${file} </dev/null >/dev/null 2>&1 & echo $! > ${pid}; ` +
+    `sleep 0.2; pid=$(cat ${pid} 2>/dev/null); ` +
+    `if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then rm -f ${file}; echo NOT_RUNNING; exit 1; fi; ` +
+    `echo READY; ` +
+    `cat > ${file}; ` +
+    `wait "$pid"; ` +
+    `rm -f ${file} ${pid}`
+  );
+}
+
+export interface SnowdownTrackStartResult {
+  playing: boolean;
+  offsetMs?: number;
+  reason?: string;
+}
+
+function streamSnowdownTrack(
+  adapter: StationAdapter,
+  year: number,
+  slice: StationWavSlice,
+): Promise<SnowdownTrackStartResult> {
+  const streamExec = adapter.streamExec?.bind(adapter);
+  if (!streamExec) {
+    return Promise.reject(new Error('Транспорт станции не поддерживает потоковый звук'));
+  }
+  const command = buildSnowdownStreamCommand(year);
+  return new Promise<SnowdownTrackStartResult>((resolve, reject) => {
+    let output = '';
+    let settled = false;
+    let startTimer: NodeJS.Timeout | null = null;
+
+    const fail = (error: unknown): void => {
+      if (settled) return;
+      settled = true;
+      if (startTimer) clearTimeout(startTimer);
+      reject(error instanceof Error ? error : new Error(String(error)));
+    };
+
+    const ready = (): void => {
+      if (settled) return;
+      settled = true;
+      if (startTimer) clearTimeout(startTimer);
+      resolve({ playing: true, offsetMs: Math.round(slice.offsetMs) });
+    };
+
+    const running = streamExec(command, {
+      input: slice.data,
+      endInput: true,
+      timeoutMs: Math.max(30_000, Math.ceil(slice.durationMs) + 30_000),
+      onStdout: (chunk) => {
+        if (output.length < 4000) output += chunk.toString('utf8');
+        if (output.includes('READY')) ready();
+      },
+    });
+    running.then(
+      (result) => {
+        if (settled) return;
+        const detail =
+          output.trim() ||
+          result.stderr.trim() ||
+          `aplay завершился с кодом ${result.code ?? 'тайм-аута'}`;
+        fail(new Error(detail));
+      },
+      (error) => fail(error),
+    );
+    startTimer = setTimeout(() => {
+      if (settled) return;
+      fail(new Error('Станция не подтвердила запуск трека'));
+      void adapter.exec(killPartyShellCommand(), { timeoutMs: 5_000, maxBytes: 2000 }).catch(() => undefined);
+    }, 15_000);
+    startTimer.unref?.();
+  });
+}
+
+/**
+ * Музыка «Снежного тира» потоком с текущей позиции раунда. `elapsedMs` — позиция в момент
+ * запроса; пока ждём станцию и готовим WAV, позиция продолжает идти, поэтому к срезу
+ * прибавляется прошедшее время и небольшой запас на запуск `aplay`.
+ */
+export async function startSnowdownTrackWithStation(
+  year: number,
+  elapsedMs = 0,
+): Promise<SnowdownTrackStartResult> {
+  const requestedAt = Date.now();
+  const baseElapsed = Number.isFinite(elapsedMs) && elapsedMs > 0 ? elapsedMs : 0;
+  const adapter = await connectionManager.awaitReady(ACTION_READY_WAIT_MS, { verifyShell: true });
+  const wav = await loadStationWav();
+  const targetOffsetMs =
+    baseElapsed + Math.max(0, Date.now() - requestedAt) + NEW_YEAR_STREAM_LEAD_MS;
+  const slice = sliceStationWav(wav, targetOffsetMs);
+  if (!slice) return { playing: false, reason: 'track-ended' };
+  return streamSnowdownTrack(adapter, year, slice);
 }
 
 export async function stopSnowdownTrackWithStation(): Promise<void> {
@@ -461,26 +563,24 @@ export const newYearPartyController = createNewYearPartyController({
   onState: (state) => newYearPartyEvents.emit('state', state),
 });
 
-let warmedYear: number | null = null;
+let snowdownWarmed = false;
 let warmRetryTimer: NodeJS.Timeout | null = null;
 
 /**
- * Греет WAV для текущего года сразу после старта backend: тогда первый раунд «Снежного тира»
- * запускает музыку мгновенно, а не ждёт конвертацию и заливку 17 МБ на станцию. Если станция
- * ещё подключается или канал оборвался посреди заливки — повторяем раз в 5 секунд.
+ * Греет локальный WAV для «Снежного тира» сразу после старта backend: конвертация не ждёт
+ * станцию и ничего на неё не льёт, звук потом уходит потоком с текущей позиции раунда.
  */
-export function warmNewYearPartyTrack(): void {
-  if (warmedYear != null || !ownerMode()) return;
-  const year = newYearPartyStatus().year;
-  void preparePartyTrackWithStation(year).then(
+export function warmSnowdownTrack(): void {
+  if (snowdownWarmed) return;
+  void loadStationWav().then(
     () => {
-      warmedYear = year;
+      snowdownWarmed = true;
     },
     () => {
       if (warmRetryTimer) return;
       warmRetryTimer = setTimeout(() => {
         warmRetryTimer = null;
-        warmNewYearPartyTrack();
+        warmSnowdownTrack();
       }, 5_000);
       warmRetryTimer.unref?.();
     },
@@ -489,7 +589,7 @@ export function warmNewYearPartyTrack(): void {
 
 export function startNewYearParty(): void {
   newYearPartyController.start();
-  warmNewYearPartyTrack();
+  warmSnowdownTrack();
 }
 
 export function stopNewYearParty(): void {

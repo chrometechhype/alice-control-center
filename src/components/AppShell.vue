@@ -36,6 +36,8 @@ import StatusPill from './StatusPill.vue';
 import SocialLinks from './SocialLinks.vue';
 import PlaybackBar from './PlaybackBar.vue';
 import UpdateBanner from './UpdateBanner.vue';
+import NewYearNotice from './NewYearNotice.vue';
+import NewYearPinata from './NewYearPinata.vue';
 import DevicePortrait from './DevicePortrait.vue';
 import CommandPalette from './CommandPalette.vue';
 import { detectDeviceVisual } from '@/lib/deviceVisual';
@@ -417,6 +419,8 @@ async function refresh(): Promise<void> {
         </div>
       </header>
 
+      <NewYearNotice />
+
       <UpdateBanner />
 
       <RouterView />
@@ -437,5 +441,6 @@ async function refresh(): Promise<void> {
     </div>
 
     <CommandPalette v-model:open="paletteOpen" />
+    <NewYearPinata />
   </div>
 </template>

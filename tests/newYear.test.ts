@@ -3,12 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  NEW_YEAR_CATCHUP_MS,
   NEW_YEAR_GAME_FINISH,
   NEW_YEAR_GAME_FINISH_AUDIO_FILE,
   NEW_YEAR_GAME_INVITE,
   NEW_YEAR_GREETING,
   NEW_YEAR_RETRY_MS,
   NEW_YEAR_VOLUME_LEVEL,
+  NEW_YEAR_VOLUME_MAX_LEVEL,
   NEW_YEAR_VOLUME_PERCENT,
   createNewYearController,
   newYearWindowStart,
@@ -21,13 +23,18 @@ import {
 } from '../server/newYear.ts';
 
 describe('new year window', () => {
-  it('opens at local January 1 00:00:00 and stays open for the catch-up window', () => {
+  it('keeps 00:00–00:15 as the live window and catches the greeting up to the end of January 1', () => {
     expect(newYearYearFor(new Date(2027, 0, 1, 0, 0, 0, 0))).toBe(2027);
     expect(newYearYearFor(new Date(2027, 0, 1, 0, 14, 59, 999))).toBe(2027);
     expect(newYearYearFor(new Date(2027, 0, 1, 0, 15, 0, 0))).toBeNull();
     expect(newYearYearFor(new Date(2026, 11, 31, 23, 59, 59, 999))).toBeNull();
     expect(newYearYearFor(new Date(2027, 0, 1, 12, 0, 0))).toBeNull();
+    expect(newYearYearFor(new Date(2027, 0, 1, 12, 0, 0), NEW_YEAR_CATCHUP_MS)).toBe(2027);
+    expect(newYearYearFor(new Date(2027, 0, 1, 23, 59, 59, 999), NEW_YEAR_CATCHUP_MS)).toBe(2027);
+    expect(newYearYearFor(new Date(2027, 0, 2, 0, 0, 0, 0), NEW_YEAR_CATCHUP_MS)).toBeNull();
+    expect(newYearYearFor(new Date(2026, 11, 31, 23, 59, 59, 999), NEW_YEAR_CATCHUP_MS)).toBeNull();
     expect(newYearYearFor(new Date(2026, 0, 1, 0, 0, 0))).toBe(2026);
+    expect(NEW_YEAR_CATCHUP_MS).toBe(24 * 60 * 60_000);
   });
 
   it('points at the next New Year midnight', () => {
@@ -84,7 +91,7 @@ describe('new year controller', () => {
     expect(calls).toBe(0);
   });
 
-  it('announces at 00:00 with volume 10/10 and does not repeat', async () => {
+  it('announces at 00:00 with volume 6/10 and does not repeat', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-new-year-'));
     const file = path.join(dir, 'new-year.json');
     let current = new Date(2027, 0, 1, 0, 0, 0, 0);
@@ -109,9 +116,9 @@ describe('new year controller', () => {
       volumePercent: NEW_YEAR_VOLUME_PERCENT,
     });
     expect(calls[0]?.greeting).toContain('Alice Control Center');
-    expect(calls[0]?.volumeLevel).toBe(10);
-    expect(calls[0]?.volumePercent).toBe(100);
-    expect(events[0]).toMatchObject({ year: 2027, ok: true, volumeLevel: 10 });
+    expect(calls[0]?.volumeLevel).toBe(6);
+    expect(calls[0]?.volumePercent).toBe(60);
+    expect(events[0]).toMatchObject({ year: 2027, ok: true, volumeLevel: 6, volumePercent: 60 });
     expect(readAnnouncedYear(file)).toBe(2027);
 
     current = new Date(2027, 0, 1, 0, 0, 1, 0);
@@ -130,6 +137,68 @@ describe('new year controller', () => {
     });
     expect(await restarted.tick()).toBe(false);
     expect(calls).toHaveLength(1);
+  });
+
+  it('catches up late on January 1 and stays silent on January 2', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-new-year-'));
+    let calls = 0;
+    const controller = createNewYearController({
+      markerFile: path.join(dir, 'new-year.json'),
+      now: () => new Date(2027, 0, 1, 12, 0, 0),
+      announce: async () => {
+        calls += 1;
+      },
+      log: () => undefined,
+      onAnnounced: () => undefined,
+    });
+    expect(await controller.tick()).toBe(true);
+    expect(calls).toBe(1);
+    expect(controller.status().windowMs).toBe(NEW_YEAR_CATCHUP_MS);
+
+    let nextDayCalls = 0;
+    const nextDay = createNewYearController({
+      markerFile: path.join(dir, 'next-year.json'),
+      now: () => new Date(2027, 0, 2, 0, 0, 0),
+      announce: async () => {
+        nextDayCalls += 1;
+      },
+      log: () => undefined,
+      onAnnounced: () => undefined,
+    });
+    expect(await nextDay.tick()).toBe(false);
+    expect(nextDayCalls).toBe(0);
+  });
+
+  it('trigger() retries immediately after a failed attempt without waiting for the cooldown', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-new-year-'));
+    const file = path.join(dir, 'new-year.json');
+    let current = new Date(2027, 0, 1, 0, 0, 0, 0);
+    let calls = 0;
+    const controller = createNewYearController({
+      markerFile: file,
+      now: () => current,
+      retryMs: NEW_YEAR_RETRY_MS,
+      announce: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('NOT_CONNECTED');
+      },
+      log: () => undefined,
+      onAnnounced: () => undefined,
+    });
+
+    expect(await controller.tick()).toBe(false);
+    expect(calls).toBe(1);
+    current = new Date(2027, 0, 1, 0, 0, 3, 0);
+    expect(await controller.tick()).toBe(false);
+    expect(calls).toBe(1);
+
+    expect(await controller.trigger()).toBe(true);
+    expect(calls).toBe(2);
+    expect(readAnnouncedYear(file)).toBe(2027);
+
+    current = new Date(2027, 0, 1, 0, 0, 4, 0);
+    expect(await controller.trigger()).toBe(false);
+    expect(calls).toBe(2);
   });
 
   it('retries while the station is unavailable, then stops once it succeeds', async () => {
@@ -178,9 +247,9 @@ describe('new year controller', () => {
     });
     expect(controller.status()).toMatchObject({
       greeting: NEW_YEAR_GREETING,
-      volumeLevel: 10,
-      volumeMaxLevel: 10,
-      volumePercent: 100,
+      volumeLevel: 6,
+      volumeMaxLevel: NEW_YEAR_VOLUME_MAX_LEVEL,
+      volumePercent: 60,
       announcedYear: null,
     });
   });

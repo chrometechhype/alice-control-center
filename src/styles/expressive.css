@@ -3901,6 +3901,49 @@ a.device-mini {
   animation: slideUp 0.2s ease;
 }
 
+.mandatory-update__game {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--line));
+  background:
+    radial-gradient(240px 90px at 0% 0%, color-mix(in srgb, var(--primary) 16%, transparent), transparent 70%),
+    var(--surface-2);
+}
+
+.mandatory-update__game-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primary) 16%, var(--surface));
+  color: var(--primary);
+}
+
+.mandatory-update__game-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mandatory-update__game-text strong {
+  font-size: 12.5px;
+  font-weight: 740;
+  color: var(--text);
+}
+
+.mandatory-update__game-text span {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
 .mandatory-update__icon {
   display: grid;
   place-items: center;

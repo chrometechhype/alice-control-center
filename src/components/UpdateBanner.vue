@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { ArrowUpCircle, LoaderCircle, ShieldAlert, Sparkles, X } from '@lucide/vue';
+import { ArrowUpCircle, LoaderCircle, ShieldAlert, Snowflake, Sparkles, X } from '@lucide/vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import UpdateNotes from './UpdateNotes.vue';
 import { formatBytes } from '@/lib/format';
@@ -84,6 +84,16 @@ onUnmounted(() => {
       aria-labelledby="mandatory-update-title"
     >
       <div class="mandatory-update__card">
+        <div class="mandatory-update__game">
+          <span class="mandatory-update__game-icon" aria-hidden="true"><Snowflake :size="18" /></span>
+          <div class="mandatory-update__game-text">
+            <strong>В панели — новогодняя игра «Снежный тир»</strong>
+            <span>
+              90 секунд на меткость: снежинки, подарки, звёзды и уголь. После обновления загляните
+              в раздел «Снежный тир» и разбейте пиньяту!
+            </span>
+          </div>
+        </div>
         <span class="mandatory-update__icon"><ShieldAlert :size="26" /></span>
         <span class="mandatory-update__kicker">Обязательное обновление</span>
         <h2 id="mandatory-update-title">

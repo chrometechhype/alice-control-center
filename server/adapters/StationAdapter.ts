@@ -16,6 +16,8 @@ export interface StreamExecOptions {
   timeoutMs?: number;
   /** Written to the channel's stdin right after it opens; stdin stays open until the channel closes. */
   input?: Buffer;
+  /** Close stdin once `input` has been flushed, so commands like `cat` see EOF. */
+  endInput?: boolean;
   /** Return true to stop reading and close the channel early (the command is done). */
   onStdout?: (chunk: Buffer) => boolean | void;
 }

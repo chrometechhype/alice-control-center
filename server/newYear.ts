@@ -6,7 +6,14 @@ import { speakAtVolume } from './audioControl.ts';
 import { ACTION_READY_WAIT_MS, connectionManager } from './connection.ts';
 import { ensureDataDirs, newYearFile, ownerMode, projectRoot } from './config.ts';
 import { eventLog } from './events.ts';
-import { NEW_YEAR_WINDOW_MS, newYearWindowStart, newYearYearFor, nextNewYearAt } from './newYearTime.ts';
+import type { ConnectionStatus } from '../shared/types.ts';
+import {
+  NEW_YEAR_CATCHUP_MS,
+  NEW_YEAR_WINDOW_MS,
+  newYearWindowStart,
+  newYearYearFor,
+  nextNewYearAt,
+} from './newYearTime.ts';
 import {
   newYearPartyStatus,
   stopPartyPlayback,
@@ -16,9 +23,10 @@ import {
 /**
  * Новогоднее поздравление живёт отдельно от планировщика таймеров: в `timers.json` и интерфейсе
  * таймеров ничего не появляется. Модуль сам ждёт 1 января 00:00 по локальному времени, один раз
- * за год выставляет громкость 10 из 10, произносит поздравление голосом Алисы от панели и
- * возвращает прежнюю громкость. Год хранится в data/new-year.json, чтобы перезапуск не повторил
- * поздравление.
+ * за год выставляет громкость 6 из 10, произносит поздравление голосом Алисы от панели и
+ * возвращает прежнюю громкость. Если станция не была подключена в полночь, поздравление звучит
+ * сразу при подключении, пока идёт 1 января. Год хранится в data/new-year.json, чтобы перезапуск
+ * не повторил поздравление.
  */
 export const NEW_YEAR_GREETING =
   'С Новым годом! Вас поздравляет панель Alice Control Center! Пусть наступающий год принесёт в дом тепло и уют, в сердце — спокойствие и радость, а в делах — удачу и новые победы! Желаем крепкого здоровья, хорошего настроения каждый день, верных людей рядом и исполнения самых заветных желаний! Пусть этот год будет добрым, светлым и счастливым для вас и ваших близких!';
@@ -36,11 +44,17 @@ export const NEW_YEAR_GAME_FINISH_AUDIO_FILE = path.join(
   projectRoot,
   'server/assets/new-year/snowdown-finish.mp3',
 );
-export const NEW_YEAR_VOLUME_LEVEL = 10;
+export const NEW_YEAR_VOLUME_LEVEL = 6;
 export const NEW_YEAR_VOLUME_MAX_LEVEL = 10;
-/** Шкала Алисы 0–10: громкость 10 — это верхняя ступень, 100 % в API панели. */
-export const NEW_YEAR_VOLUME_PERCENT = 100;
-export { NEW_YEAR_WINDOW_MS, newYearWindowStart, newYearYearFor, nextNewYearAt };
+/** Шкала Алисы 0–10: громкость 6 — это 60 % в API панели. */
+export const NEW_YEAR_VOLUME_PERCENT = 60;
+export {
+  NEW_YEAR_CATCHUP_MS,
+  NEW_YEAR_WINDOW_MS,
+  newYearWindowStart,
+  newYearYearFor,
+  nextNewYearAt,
+};
 export const NEW_YEAR_RETRY_MS = 20_000;
 export const NEW_YEAR_TICK_MS = 1000;
 
@@ -115,7 +129,7 @@ function defaultLog(entry: {
   });
 }
 
-/** Штатное озвучивание: громкость 10/10 на время фразы, затем возврат прежнего уровня. */
+/** Штатное озвучивание: громкость 6/10 на время фразы, затем возврат прежнего уровня. */
 export async function announceNewYearWithStation(context: NewYearAnnouncementContext): Promise<void> {
   const adapter = await connectionManager.awaitReady(ACTION_READY_WAIT_MS, { verifyShell: true });
   // Праздничный трек заканчивается ровно в полночь; при задержке запуска глушим его до фразы,
@@ -123,7 +137,7 @@ export async function announceNewYearWithStation(context: NewYearAnnouncementCon
   await stopPartyPlayback(adapter).catch(() => undefined);
   await speakAtVolume(adapter, context.volumePercent, async () => {
     const greeting = await speakWithAlice(adapter, context.greeting, { mood: 'brisk' });
-    // Приглашение в игру звучит после поздравления, на той же громкости 10/10.
+    // Приглашение в игру звучит после поздравления, на той же громкости 6/10.
     await speakWithAlice(adapter, NEW_YEAR_GAME_INVITE, { mood: 'brisk' }).catch(() => undefined);
     return greeting;
   });
@@ -135,7 +149,7 @@ export interface GameFinishResult {
 }
 
 /**
- * Финал «Снежного тира»: короткая фраза голосом Алисы на текущей громкости (без 10/10 и без
+ * Финал «Снежного тира»: короткая фраза голосом Алисы на текущей громкости (без 6/10 и без
  * повторного поздравления). Молчит, если панель не в owner-режиме, если идёт поздравление в
  * новогоднем окне или если на станции ещё играет праздничный трек.
  */
@@ -192,6 +206,8 @@ export interface NewYearStatus {
 
 export interface NewYearController {
   tick: () => Promise<boolean>;
+  /** Немедленная попытка без ожидания retryMs (например, сразу после подключения станции). */
+  trigger: () => Promise<boolean>;
   start: () => void;
   stop: () => void;
   status: () => NewYearStatus;
@@ -201,7 +217,7 @@ export function createNewYearController(options: NewYearControllerOptions = {}):
   const now = options.now ?? (() => new Date());
   const announce = options.announce ?? announceNewYearWithStation;
   const markerFile = options.markerFile ?? newYearFile;
-  const windowMs = options.windowMs ?? NEW_YEAR_WINDOW_MS;
+  const windowMs = options.windowMs ?? NEW_YEAR_CATCHUP_MS;
   const retryMs = options.retryMs ?? NEW_YEAR_RETRY_MS;
   const tickMs = options.tickMs ?? NEW_YEAR_TICK_MS;
   const log = options.log ?? defaultLog;
@@ -282,13 +298,18 @@ export function createNewYearController(options: NewYearControllerOptions = {}):
     }
   }
 
+  async function trigger(): Promise<boolean> {
+    lastAttemptAt = 0;
+    return tick();
+  }
+
   function start(): void {
     if (timer) return;
     timer = setInterval(() => {
       void tick();
     }, tickMs);
     timer.unref?.();
-    // Догон на старте: если backend поднялся в 00:02, поздравление ещё успевает.
+    // Догон на старте: если backend поднялся 1 января, поздравление ещё успевает.
     void tick();
   }
 
@@ -311,17 +332,30 @@ export function createNewYearController(options: NewYearControllerOptions = {}):
     };
   }
 
-  return { tick, start, stop, status };
+  return { tick, trigger, start, stop, status };
 }
 
 export const newYearController = createNewYearController();
 
+let connectionListener: ((status: ConnectionStatus) => void) | null = null;
+
 export function startNewYear(): void {
   newYearController.start();
+  if (!connectionListener) {
+    connectionListener = (status) => {
+      // Станция подключилась после полуночи — поздравляем сразу, не дожидаясь 20-секундного retry.
+      if (status.state === 'connected') void newYearController.trigger();
+    };
+    connectionManager.on('status', connectionListener);
+  }
 }
 
 export function stopNewYear(): void {
   newYearController.stop();
+  if (connectionListener) {
+    connectionManager.off('status', connectionListener);
+    connectionListener = null;
+  }
 }
 
 export function newYearStatus(): NewYearStatus {

@@ -475,7 +475,14 @@ export class SshAdapter extends EventEmitter implements StationAdapter {
           stderr += `\n${streamError.message}`;
           finish(null);
         });
-        if (options.input?.length) {
+        if (options.endInput) {
+          try {
+            stream.end(options.input);
+          } catch (writeError) {
+            stderr += `\n${writeError instanceof Error ? writeError.message : 'запись не удалась'}`;
+            finish(null);
+          }
+        } else if (options.input?.length) {
           try {
             stream.write(options.input);
           } catch (writeError) {

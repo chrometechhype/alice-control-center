@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { ExternalLink, Play, RotateCcw, Snowflake, Trophy } from '@lucide/vue';
 import { api } from '@/lib/api';
-import { isConnected } from '@/lib/store';
+import { isConnected, store } from '@/lib/store';
 import {
   SNOWDOWN_BEST_KEY,
   SNOWDOWN_DURATION_MS,
@@ -142,16 +142,22 @@ const FINISH_AUDIO_URL = '/api/new-year/game/finish-audio';
 interface MusicStartResult {
   playing?: boolean;
   source?: string;
+  offsetMs?: number;
   reason?: string;
 }
 
 let musicChain: Promise<unknown> = Promise.resolve();
 let musicEra = 0;
 let browserTrack: HTMLAudioElement | null = null;
+let pendingBrowserSeekMs: number | null = null;
 let browserFinish: HTMLAudioElement | null = null;
 
-function queueMusic<T>(path: string, timeoutMs: number): Promise<T | null> {
-  const request = (): Promise<T | null> => api.post<T>(path, {}, timeoutMs).catch(() => null);
+function queueMusic<T>(
+  path: string,
+  timeoutMs: number,
+  body: () => unknown = () => ({}),
+): Promise<T | null> {
+  const request = (): Promise<T | null> => api.post<T>(path, body(), timeoutMs).catch(() => null);
   const run = musicChain.then(request, request);
   musicChain = run.then(
     () => undefined,
@@ -160,28 +166,56 @@ function queueMusic<T>(path: string, timeoutMs: number): Promise<T | null> {
   return run;
 }
 
+function applyBrowserSeek(audio: HTMLAudioElement, positionMs: number): void {
+  const seconds = Math.max(0, positionMs) / 1000;
+  const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+  const target = duration > 0 ? seconds % duration : seconds;
+  try {
+    audio.currentTime = target;
+    pendingBrowserSeekMs = null;
+  } catch {
+    // Метка ещё не загружена — применим позицию, когда придут метаданные.
+    pendingBrowserSeekMs = positionMs;
+  }
+}
+
 function ensureBrowserTrack(): HTMLAudioElement {
   if (!browserTrack) {
     const audio = new Audio(TRACK_AUDIO_URL);
     audio.loop = true;
     audio.preload = 'auto';
+    audio.addEventListener('loadedmetadata', () => {
+      if (browserTrack === audio && pendingBrowserSeekMs != null) {
+        applyBrowserSeek(audio, pendingBrowserSeekMs);
+      }
+    });
     browserTrack = audio;
   }
   return browserTrack;
 }
 
-function playBrowserTrack(): void {
-  const audio = ensureBrowserTrack();
-  if (!audio.paused) return;
-  try {
-    audio.currentTime = 0;
-  } catch {
-    // Ещё не загружен — начнёт с нуля сам.
+function currentElapsedMs(): number {
+  if (!state || phase.value !== 'running') return 0;
+  return Math.min(Math.max(0, state.elapsedMs), state.durationMs);
+}
+
+function seekBrowserTrack(audio: HTMLAudioElement, positionMs: number): void {
+  if (audio.readyState < HTMLMediaElement.HAVE_METADATA) {
+    pendingBrowserSeekMs = positionMs;
+    return;
   }
+  applyBrowserSeek(audio, positionMs);
+}
+
+function playBrowserTrack(positionMs?: number): void {
+  const audio = ensureBrowserTrack();
+  if (positionMs != null) seekBrowserTrack(audio, positionMs);
+  if (!audio.paused) return;
   void audio.play().catch(() => undefined);
 }
 
 function stopBrowserTrack(): void {
+  pendingBrowserSeekMs = null;
   if (!browserTrack) return;
   browserTrack.pause();
   try {
@@ -192,6 +226,7 @@ function stopBrowserTrack(): void {
 }
 
 function destroyBrowserTrack(): void {
+  pendingBrowserSeekMs = null;
   if (!browserTrack) return;
   browserTrack.pause();
   browserTrack.removeAttribute('src');
@@ -215,16 +250,22 @@ function playBrowserFinish(): void {
   void audio.play().catch(() => undefined);
 }
 
+function requestStationTrack(era: number): void {
+  void queueMusic<MusicStartResult>('/new-year/game/music/start', 25_000, () => ({
+    elapsedMs: Math.round(currentElapsedMs()),
+  })).then((result) => {
+    if (era !== musicEra || phase.value !== 'running') return;
+    if (result?.playing && isConnected.value) stopBrowserTrack();
+  });
+}
+
 function startGameMusic(): void {
   const era = (musicEra += 1);
   stopBrowserFinish();
   // Трек стартует сразу из клика игрока, чтобы музыка не ждала ответа станции.
-  playBrowserTrack();
+  playBrowserTrack(0);
   if (!isConnected.value) return;
-  void queueMusic<MusicStartResult>('/new-year/game/music/start', 25_000).then((result) => {
-    if (era !== musicEra || phase.value !== 'running') return;
-    if (result?.playing && isConnected.value) stopBrowserTrack();
-  });
+  requestStationTrack(era);
 }
 
 function stopGameMusic(): Promise<unknown> {
@@ -669,11 +710,19 @@ watch(canvasRef, (canvas) => {
   }
 }, { flush: 'post' });
 
-watch(isConnected, (connected) => {
-  if (phase.value !== 'running' || connected) return;
-  // Станция отвалилась посреди раунда — подхватываем трек в браузере.
-  playBrowserTrack();
-});
+watch(
+  // connectedAt меняется и при тихом восстановлении канала, когда state остаётся «connected».
+  () => `${isConnected.value}:${store.status.connectedAt ?? 0}`,
+  () => {
+    if (phase.value !== 'running') return;
+    const connected = isConnected.value;
+    // Любой обрыв или возврат станции — новая попытка: старые ответы больше не трогают звук.
+    const era = (musicEra += 1);
+    // Браузер подхватывает трек с текущей позиции раунда и звучит, пока станция не подтвердит старт.
+    playBrowserTrack(currentElapsedMs());
+    if (connected) requestStationTrack(era);
+  },
+);
 
 onMounted(() => {
   best.value = loadBest();

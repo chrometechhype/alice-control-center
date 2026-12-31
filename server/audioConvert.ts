@@ -138,6 +138,61 @@ export function wavDataBytes(buffer: Buffer): number {
   return 0;
 }
 
+/** Byte offset of the `data` chunk payload inside a RIFF/WAVE buffer, or 0 when absent. */
+export function wavDataOffset(buffer: Buffer): number {
+  if (buffer.length < 12 || buffer.toString('ascii', 0, 4) !== 'RIFF') return 0;
+  if (buffer.toString('ascii', 8, 12) !== 'WAVE') return 0;
+  let offset = 12;
+  while (offset + 8 <= buffer.length) {
+    const id = buffer.toString('ascii', offset, offset + 4);
+    const size = buffer.readUInt32LE(offset + 4);
+    if (id === 'data') return offset + 8;
+    offset += 8 + size + (size % 2);
+  }
+  return 0;
+}
+
+export interface StationWavSlice {
+  data: Buffer;
+  /** Position of the first sample in the original track, rounded down to a whole frame. */
+  offsetMs: number;
+  /** Length of the sliced track in milliseconds. */
+  durationMs: number;
+}
+
+/**
+ * Cuts a station WAV from `offsetMs` to the end and patches the RIFF/data sizes. Used to start
+ * playback in the middle of a round: the station's `aplay` has no seek flag, so the stream itself
+ * begins at the current game position instead of restarting the theme from zero.
+ */
+export function sliceStationWav(buffer: Buffer, offsetMs: number): StationWavSlice | null {
+  if (!isStationWav(buffer)) return null;
+  const dataOffset = wavDataOffset(buffer);
+  const dataSize = wavDataBytes(buffer);
+  if (!dataOffset || dataSize <= 0) return null;
+  const channels = buffer.readUInt16LE(22) || TARGET_CHANNELS;
+  const rate = buffer.readUInt32LE(24) || TARGET_SAMPLE_RATE;
+  const bits = buffer.readUInt16LE(34) || 16;
+  const bytesPerFrame = channels * (bits / 8);
+  const bytesPerSecond = rate * bytesPerFrame;
+  if (bytesPerFrame <= 0 || bytesPerSecond <= 0) return null;
+  const durationMs = (dataSize / bytesPerSecond) * 1000;
+  const clamped = Math.min(Math.max(0, Number.isFinite(offsetMs) ? offsetMs : 0), durationMs);
+  let skipBytes = Math.floor((clamped / 1000) * bytesPerSecond);
+  skipBytes -= skipBytes % bytesPerFrame;
+  skipBytes = Math.min(skipBytes, dataSize);
+  const remaining = dataSize - skipBytes;
+  if (remaining <= 0) return null;
+  const header = Buffer.from(buffer.subarray(0, dataOffset));
+  header.writeUInt32LE(header.length - 8 + remaining, 4);
+  header.writeUInt32LE(remaining, dataOffset - 4);
+  return {
+    data: Buffer.concat([header, buffer.subarray(dataOffset + skipBytes, dataOffset + skipBytes + remaining)]),
+    offsetMs: (skipBytes / bytesPerSecond) * 1000,
+    durationMs: (remaining / bytesPerSecond) * 1000,
+  };
+}
+
 export function isStationWav(buffer: Buffer): boolean {
   return buffer.length > 44
     && buffer.toString('ascii', 0, 4) === 'RIFF'
