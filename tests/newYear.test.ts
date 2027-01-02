@@ -23,7 +23,7 @@ import {
 } from '../server/newYear.ts';
 
 describe('new year window', () => {
-  it('keeps 00:00–00:15 as the live window and catches the greeting up to the end of January 1', () => {
+  it('keeps 00:00–00:15 as the live window and catches the greeting up to Old New Year (ends Jan 14 00:00)', () => {
     expect(newYearYearFor(new Date(2027, 0, 1, 0, 0, 0, 0))).toBe(2027);
     expect(newYearYearFor(new Date(2027, 0, 1, 0, 14, 59, 999))).toBe(2027);
     expect(newYearYearFor(new Date(2027, 0, 1, 0, 15, 0, 0))).toBeNull();
@@ -31,10 +31,12 @@ describe('new year window', () => {
     expect(newYearYearFor(new Date(2027, 0, 1, 12, 0, 0))).toBeNull();
     expect(newYearYearFor(new Date(2027, 0, 1, 12, 0, 0), NEW_YEAR_CATCHUP_MS)).toBe(2027);
     expect(newYearYearFor(new Date(2027, 0, 1, 23, 59, 59, 999), NEW_YEAR_CATCHUP_MS)).toBe(2027);
-    expect(newYearYearFor(new Date(2027, 0, 2, 0, 0, 0, 0), NEW_YEAR_CATCHUP_MS)).toBeNull();
+    expect(newYearYearFor(new Date(2027, 0, 2, 0, 0, 0, 0), NEW_YEAR_CATCHUP_MS)).toBe(2027);
+    expect(newYearYearFor(new Date(2027, 0, 13, 23, 59, 59, 999), NEW_YEAR_CATCHUP_MS)).toBe(2027);
+    expect(newYearYearFor(new Date(2027, 0, 14, 0, 0, 0, 0), NEW_YEAR_CATCHUP_MS)).toBeNull();
     expect(newYearYearFor(new Date(2026, 11, 31, 23, 59, 59, 999), NEW_YEAR_CATCHUP_MS)).toBeNull();
     expect(newYearYearFor(new Date(2026, 0, 1, 0, 0, 0))).toBe(2026);
-    expect(NEW_YEAR_CATCHUP_MS).toBe(24 * 60 * 60_000);
+    expect(NEW_YEAR_CATCHUP_MS).toBe(13 * 24 * 60 * 60_000);
   });
 
   it('points at the next New Year midnight', () => {
@@ -139,7 +141,7 @@ describe('new year controller', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('catches up late on January 1 and stays silent on January 2', async () => {
+  it('catches up late on January 1, on January 2 and stays silent on January 14', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-new-year-'));
     let calls = 0;
     const controller = createNewYearController({
@@ -155,18 +157,32 @@ describe('new year controller', () => {
     expect(calls).toBe(1);
     expect(controller.status().windowMs).toBe(NEW_YEAR_CATCHUP_MS);
 
-    let nextDayCalls = 0;
-    const nextDay = createNewYearController({
-      markerFile: path.join(dir, 'next-year.json'),
-      now: () => new Date(2027, 0, 2, 0, 0, 0),
+    let jan2Calls = 0;
+    const jan2 = createNewYearController({
+      markerFile: path.join(dir, 'jan2.json'),
+      now: () => new Date(2027, 0, 2, 13, 0, 0),
       announce: async () => {
-        nextDayCalls += 1;
+        jan2Calls += 1;
       },
       log: () => undefined,
       onAnnounced: () => undefined,
     });
-    expect(await nextDay.tick()).toBe(false);
-    expect(nextDayCalls).toBe(0);
+    expect(await jan2.tick()).toBe(true);
+    expect(jan2Calls).toBe(1);
+    expect(readAnnouncedYear(path.join(dir, 'jan2.json'))).toBe(2027);
+
+    let oldNewYearCalls = 0;
+    const oldNewYear = createNewYearController({
+      markerFile: path.join(dir, 'old-new-year.json'),
+      now: () => new Date(2027, 0, 14, 0, 0, 0),
+      announce: async () => {
+        oldNewYearCalls += 1;
+      },
+      log: () => undefined,
+      onAnnounced: () => undefined,
+    });
+    expect(await oldNewYear.tick()).toBe(false);
+    expect(oldNewYearCalls).toBe(0);
   });
 
   it('trigger() retries immediately after a failed attempt without waiting for the cooldown', async () => {
